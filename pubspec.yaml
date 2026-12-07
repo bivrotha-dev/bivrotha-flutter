@@ -1,0 +1,14 @@
+name: bivrotha
+description: Privacy-first, consent-gated event collection for Flutter apps, sending batches to the Bivrotha edge.
+version: 0.1.0
+homepage: https://bivrotha.com/docs
+repository: https://github.com/bivrotha/bivrotha-flutter
+environment:
+  sdk: ">=3.0.0 <4.0.0"
+  flutter: ">=3.10.0"
+dependencies:
+  flutter: { sdk: flutter }
+  http: ^1.2.0
+  path_provider: ^2.1.0
+dev_dependencies:
+  test: ^1.25.0
