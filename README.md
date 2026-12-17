@@ -1,12 +1,20 @@
 # Bivrotha Flutter SDK
 
-Consent-gated, privacy-first event collection for Flutter apps, with an offline disk queue that batches events to the Bivrotha edge.
+Flutter and Dart client for Bivrotha: consent-gated events with an offline disk queue. The core library has no Flutter imports.
 
 ## Install
 
+Not on pub.dev yet. In `pubspec.yaml`:
+
+```yaml
+dependencies:
+  bivrotha:
+    git: https://github.com/bivrotha-dev/bivrotha-flutter
 ```
-flutter pub add bivrotha
-```
+
+## Known issue in 0.1.0
+
+Events are built without a `purposes` field and the edge rejects them with `400 invalid_envelope` ([K7](https://bivrotha.com/docs/known-issues#k7)). The consent handling below is correct; until a release lists the fix in the changelog, send events through your backend (see the [React Native quickstart](https://bivrotha.com/docs/quickstarts/react-native) for the pattern).
 
 ## Usage
 
