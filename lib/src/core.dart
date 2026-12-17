@@ -56,6 +56,7 @@ double bucket(String salt, String flag, String subject) {
   return (h >> 11).toDouble() / 9007199254740992.0; // 2^53
 }
 
+/// Flags ruleset v2 (docs/flags.md); mirrors engine/crates/experiment `Flag`.
 class Flag {
   Flag({
     required this.key,
@@ -64,6 +65,11 @@ class Flag {
     required this.variants,
     this.audience,
     this.rolloutPct,
+    this.type = 'string',
+    this.rules = const [],
+    this.environments = const [],
+    this.startAt,
+    this.endAt,
   });
 
   factory Flag.fromJson(Map<String, dynamic> j) => Flag(
@@ -72,35 +78,156 @@ class Flag {
         defaultVariant: (j['default_variant'] as String?) ?? 'control',
         variants: [
           for (final v in (j['variants'] as List? ?? const []).cast<Map<String, dynamic>>())
-            (key: v['key'] as String, weight: (v['weight'] as num? ?? 0).toDouble()),
+            (key: v['key'] as String, weight: (v['weight'] as num? ?? 0).toDouble(), value: v['value']),
         ],
         audience: j['audience'] as String?,
         rolloutPct: (j['rollout_pct'] as num?)?.toDouble(),
+        type: (j['type'] as String?) ?? 'string',
+        rules: [
+          for (final r in (j['rules'] as List? ?? const []).cast<Map<String, dynamic>>())
+            FlagRule(
+              conditions: [
+                for (final c in (r['conditions'] as List? ?? const []).cast<Map<String, dynamic>>())
+                  (attr: c['attr'] as String? ?? '', op: c['op'] as String? ?? '', value: c['value']),
+              ],
+              variant: r['variant'] as String?,
+              rolloutPct: (r['rollout_pct'] as num?)?.toDouble(),
+            ),
+        ],
+        environments: (j['environments'] as List? ?? const []).cast<String>(),
+        startAt: j['start_at'] as String?,
+        endAt: j['end_at'] as String?,
       );
 
   final String key;
   final bool enabled;
   final String defaultVariant;
-  final List<({String key, double weight})> variants;
+
+  /// `value`: typed payload (String, num, bool, List or Map); null = the variant key.
+  final List<({String key, double weight, Object? value})> variants;
   final String? audience;
+  final double? rolloutPct;
+  final String type;
+  final List<FlagRule> rules;
+  final List<String> environments;
+  final String? startAt;
+  final String? endAt;
+}
+
+/// All conditions must match (`attr`: audience, environment, subject or trait.<name>); then
+/// [variant] for everyone, else a [rolloutPct] weighted split.
+class FlagRule {
+  const FlagRule({this.conditions = const [], this.variant, this.rolloutPct});
+  final List<({String attr, String op, Object? value})> conditions;
+  final String? variant;
   final double? rolloutPct;
 }
 
-/// Pure local evaluation; mirrors the engine so server and SDK agree.
-({String variant, bool exposure}) evaluate(Flag f, String subject, [List<String> segments = const []]) {
-  final def = (variant: f.defaultVariant, exposure: false);
+/// [exposure] is true only for a random assignment: one `$exposure` event is due.
+typedef FlagDecision = ({String variant, Object? value, bool exposure});
+
+bool _same(Object? a, Object? b) => a is num && b is num ? a.toDouble() == b.toDouble() : a == b;
+
+/// RFC 3339 to Unix ms; null when malformed (the bound is then ignored, like the engine).
+int? _parseMs(String? s) => s == null || s.isEmpty ? null : DateTime.tryParse(s)?.millisecondsSinceEpoch;
+
+/// One targeting condition; a missing attribute only satisfies the negative operators.
+bool matches(({String attr, String op, Object? value}) c,
+    {required String subject,
+    List<String> segments = const [],
+    Map<String, Object?> traits = const {},
+    String? environment}) {
+  final Object? actual = switch (c.attr) {
+    'audience' => segments,
+    'environment' => environment,
+    'subject' => subject,
+    final a when a.startsWith('trait.') => traits[a.substring(6)],
+    _ => null,
+  };
+  final want = c.value;
+  final list = want is List ? want : [want];
+  bool anyIn(Object? a) => (a is List ? a : [a]).any((x) => list.any((w) => _same(x, w)));
+  int? cmp(Object? a) {
+    if (a is num && want is num) return a.toDouble().compareTo(want.toDouble());
+    if (a is String && want is String) return a.compareTo(want);
+    return null;
+  }
+
+  switch (c.op) {
+    case 'exists':
+      return actual != null;
+    case 'not_exists':
+      return actual == null;
+    case 'not_in':
+    case 'neq':
+      return actual == null || !anyIn(actual);
+  }
+  if (actual == null) return false;
+  final o = cmp(actual);
+  return switch (c.op) {
+    'in' || 'eq' => anyIn(actual),
+    'gt' => o != null && o > 0,
+    'gte' => o != null && o >= 0,
+    'lt' => o != null && o < 0,
+    'lte' => o != null && o <= 0,
+    'contains' when actual is String => want is String && actual.contains(want),
+    'contains' when actual is List => actual.any((x) => _same(x, want)),
+    _ => false,
+  };
+}
+
+/// Pure local evaluation of ruleset v2; mirrors the engine so server and SDK agree. [subject]:
+/// the account id once known (sticky across devices), else the anonymous id. [now]: Unix ms for
+/// the schedule check (null skips it).
+FlagDecision evaluateWith(Flag f,
+    {required String subject,
+    bool personalization = true,
+    List<String> segments = const [],
+    Map<String, Object?> traits = const {},
+    String? environment,
+    int? now}) {
+  FlagDecision decide(String k, bool exposure) {
+    Object? v;
+    for (final x in f.variants) {
+      if (x.key == k) v = x.value;
+    }
+    return (variant: k, value: v ?? k, exposure: exposure);
+  }
+
+  final def = decide(f.defaultVariant, false);
   final total = f.variants.fold<double>(0, (s, v) => s + v.weight);
-  if (!f.enabled || total == 0 || subject.isEmpty) return def;
+  if (!personalization || !f.enabled || total == 0 || subject.isEmpty) return def;
+  if (f.environments.isNotEmpty && !f.environments.contains(environment)) return def;
+  if (now != null) {
+    final start = _parseMs(f.startAt), end = _parseMs(f.endAt);
+    if ((start != null && now < start) || (end != null && now >= end)) return def;
+  }
+  FlagDecision split(double pct) {
+    if (bucket('rollout', f.key, subject) * 100 >= pct.clamp(0, 100)) return def;
+    var at = bucket('variant', f.key, subject) * total;
+    for (final v in f.variants) {
+      if (at < v.weight) return decide(v.key, true);
+      at -= v.weight;
+    }
+    return def;
+  }
+
+  for (final r in f.rules) {
+    final hit = r.conditions.every((c) => matches(c,
+        subject: subject, segments: segments, traits: traits, environment: environment));
+    if (!hit) continue;
+    final v = r.variant;
+    return v != null ? decide(v, false) : split(r.rolloutPct ?? 100);
+  }
   final a = f.audience;
   if (a != null && a.isNotEmpty && !segments.contains(a)) return def;
-  final pct = (f.rolloutPct ?? 100).clamp(0, 100);
-  if (bucket('rollout', f.key, subject) * 100 >= pct) return def;
-  var at = bucket('variant', f.key, subject) * total;
-  for (final v in f.variants) {
-    if (at < v.weight) return (variant: v.key, exposure: true);
-    at -= v.weight;
-  }
-  return def;
+  return split(f.rolloutPct ?? 100);
+}
+
+/// v1 signature kept for callers: no traits, environment or clock.
+({String variant, bool exposure}) evaluate(Flag f, String subject, [List<String> segments = const []]) {
+  final d = evaluateWith(f, subject: subject, segments: segments);
+  return (variant: d.variant, exposure: d.exposure);
 }
 
 /// 'interest.*' style glob: '*' matches any run of characters.
@@ -168,6 +295,7 @@ class Bivrotha {
   Future<void> _chain = Future.value();
   Future<Map<String, Flag>>? _flags;
   final Set<String> _exposed = {};
+  String? _flagEnv;
 
   ConsentStatus get consent => _status;
   bool get personalization => _personalization;
@@ -240,21 +368,55 @@ class Bivrotha {
 
   bool get _canPersonalize => _status == ConsentStatus.granted && _personalization;
 
-  /// Variant for [key], evaluated locally; fails closed to [fallback] without personalization consent.
-  Future<String> variant(String key, {List<String> segments = const [], String fallback = 'control'}) async {
-    if (!_canPersonalize) return fallback;
+  /// Flag decision for [key], evaluated locally (ruleset v2: ordered rules, typed values,
+  /// schedule, environment). Bucketed by the account id once identified, so the variant follows
+  /// the person across devices (FLG-3). Fails closed to [fallback] without personalization consent.
+  Future<FlagDecision> decision(String key,
+      {List<String> segments = const [],
+      Map<String, Object?> traits = const {},
+      String fallback = 'control'}) async {
+    final FlagDecision miss = (variant: fallback, value: fallback, exposure: false);
+    if (!_canPersonalize) return miss;
     Map<String, Flag> flags;
     try {
       flags = await (_flags ??= _loadFlags());
     } catch (_) {
       _flags = null;
-      return fallback; // a flag read must never crash the app
+      return miss; // a flag read must never crash the app
     }
     final f = flags[key];
-    if (f == null) return fallback;
-    final d = evaluate(f, subjectId, segments);
-    if (d.exposure && _exposed.add(key)) await track(r'$exposure', {'flag': key, 'variant': d.variant});
-    return d.variant;
+    if (f == null) return miss;
+    final subject = subjectId;
+    final d = evaluateWith(f,
+        subject: subject,
+        segments: segments,
+        traits: traits,
+        environment: _flagEnv,
+        now: DateTime.now().millisecondsSinceEpoch);
+    if (d.exposure && _exposed.add('$key\u0000${d.variant}\u0000$subject')) {
+      await track(r'$exposure', {'flag': key, 'variant': d.variant});
+    }
+    return d;
+  }
+
+  /// Variant key for [key]; see [decision].
+  Future<String> variant(String key,
+          {List<String> segments = const [],
+          Map<String, Object?> traits = const {},
+          String fallback = 'control'}) async =>
+      (await decision(key, segments: segments, traits: traits, fallback: fallback)).variant;
+
+  /// Typed value (FLG-5): [fallback] without consent, for an unknown flag or another type.
+  Future<T> value<T>(String key, T fallback,
+      {List<String> segments = const [], Map<String, Object?> traits = const {}}) async {
+    const miss = '\u0000miss';
+    final d = await decision(key, segments: segments, traits: traits, fallback: miss);
+    final v = d.variant == miss ? null : d.value;
+    if (v is T) return v as T;
+    // JSON numbers decode as int or double; accept either for a num fallback.
+    if (v is num && fallback is double) return v.toDouble() as T;
+    if (v is num && fallback is int && v == v.roundToDouble()) return v.toInt() as T;
+    return fallback;
   }
 
   /// Re-reads the flag document on the next [variant] call.
@@ -263,7 +425,9 @@ class Bivrotha {
   Future<Map<String, Flag>> _loadFlags() async {
     final res = await _client.get(Uri.parse('$endpoint/v1/flags?k=${Uri.encodeQueryComponent(propertyKey)}'));
     if (res.statusCode < 200 || res.statusCode >= 300) throw BivrothaException(res.statusCode);
-    final list = ((jsonDecode(res.body) as Map<String, dynamic>)['flags'] as List? ?? const []);
+    final doc = jsonDecode(res.body) as Map<String, dynamic>;
+    _flagEnv = doc['environment'] as String?;
+    final list = doc['flags'] as List? ?? const [];
     return {for (final j in list.cast<Map<String, dynamic>>()) j['key'] as String: Flag.fromJson(j)};
   }
 
