@@ -117,7 +117,7 @@ void main() {
         key: 'checkout',
         enabled: true,
         defaultVariant: 'control',
-        variants: [(key: 't', weight: 1)],
+        variants: [(key: 't', weight: 1, value: null)],
         audience: audience,
         rolloutPct: pct);
     expect(evaluate(f(audience: 'vip'), 'u1').variant, 'control');
@@ -125,6 +125,42 @@ void main() {
     expect(evaluate(f(pct: 0), 'u1').exposure, isFalse);
     expect(globMatch('a.b*', 'a.bc'), isTrue);
     expect(globMatch('a.b*', 'axbc'), isFalse);
+  });
+
+  test('rule variants and typed values (ruleset v2)', () async {
+    final e = FakeEdge()
+      ..routes['/v1/flags'] = jsonEncode({
+        'environment': 'prod',
+        'flags': [
+          {
+            'key': 'limit',
+            'enabled': true,
+            'default_variant': 'low',
+            'type': 'number',
+            'rollout_pct': 0,
+            'variants': [
+              {'key': 'low', 'weight': 1, 'value': 10},
+              {'key': 'high', 'weight': 1, 'value': 20},
+            ],
+            'rules': [
+              {
+                'conditions': [
+                  {'attr': 'trait.plan', 'op': 'eq', 'value': 'pro'}
+                ],
+                'variant': 'high',
+              }
+            ],
+          }
+        ],
+      });
+    final c = make(e);
+    await c.setConsent(ConsentStatus.granted);
+    await c.setPersonalization(true);
+    expect(await c.variant('limit', traits: {'plan': 'pro'}), 'high');
+    expect(await c.value('limit', 0, traits: {'plan': 'pro'}), 20);
+    expect(await c.value('limit', 0.0), 10.0);
+    expect(await c.value('limit', 'x'), 'x');
+    expect(await c.value('missing', 5), 5);
   });
 
   test('screens, deep links, push token and wire shape', () async {
