@@ -1,28 +1,55 @@
 # Bivrotha Flutter SDK
 
-Consent-gated, privacy-first event collection for Flutter apps, with an offline disk queue that batches events to the Bivrotha edge.
+Flutter and Dart client for Bivrotha: consent-gated events with an offline disk queue. The core library has no Flutter imports.
 
 ## Install
 
+Not on pub.dev yet. In `pubspec.yaml`:
+
+```yaml
+dependencies:
+  bivrotha:
+    git: https://github.com/bivrotha-dev/bivrotha-flutter
 ```
-flutter pub add bivrotha
-```
+
+## Known issue in 0.1.0
+
+Events are built without a `purposes` field and the edge rejects them with `400 invalid_envelope` ([K7](https://bivrotha.com/docs/known-issues#k7)). The consent handling below is correct; until a release lists the fix in the changelog, send events through your backend (see the [React Native quickstart](https://bivrotha.com/docs/quickstarts/react-native) for the pattern).
 
 ## Usage
 
 ```dart
 import 'package:bivrotha/bivrotha.dart';
 
-final bvr = Bivrotha(propertyKey: 'pk_...', storage: await FileStorage.appSupport());
-BivrothaLifecycle(bvr); // flush when the app goes to background
+final bvr = Bivrotha(propertyKey: 'bvp_...', storage: await FileStorage.appSupport());
+BivrothaLifecycle(bvr); // flushes when the app goes to background
 
-await bvr.track('app.open');                 // held in memory until consent is known
-await bvr.setConsent(ConsentStatus.granted); // persists and sends; denied drops, revoking purges
+await bvr.track('app_open');
+await bvr.setConsent(ConsentStatus.granted);
 await bvr.identify('account-123');
 ```
 
-The core (`package:bivrotha/bivrotha_core.dart`) has no Flutter imports; supply any `Storage` implementation.
+`package:bivrotha/bivrotha_core.dart` is pure Dart (servers, CLI tools); supply any `Storage` (a `MemoryStorage` is included for tests).
 
-Docs: https://bivrotha.com/docs
+## Consent lifecycle
 
-This repository is a read-only mirror of the SDK in the Bivrotha monorepo. Open issues here; changes land upstream and sync automatically.
+- Starts `unknown`: events wait in memory only; nothing touches disk or network.
+- `denied`: queued events are dropped.
+- `granted`: the queue is persisted (it survives restarts) and sent in batches to `https://edge.bivrotha.com/v1/batch?k=<key>`.
+- Leaving `granted`: storage and the anonymous id are purged, and only a `consent.revoke` notice is sent.
+
+Feed your consent screen's result (and the platform's tracking-permission result) into `setConsent`. The public `bvp_` key needs no verified domain from a native app.
+
+## Documentation
+
+- [React Native quickstart](https://bivrotha.com/docs/quickstarts/react-native)
+- [Purposes and consent](https://bivrotha.com/docs/concepts/purposes)
+- [SDK matrix](https://bivrotha.com/docs/sdks)
+- [Known issues](https://bivrotha.com/docs/known-issues)
+- Changelog: https://bivrotha.com/docs/changelog
+
+## License
+
+Apache-2.0.
+
+This repository is a read-only mirror of the package in the Bivrotha monorepo. Open issues here; changes land upstream and sync automatically.
