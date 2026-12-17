@@ -46,7 +46,7 @@ class Bivrotha {
   Bivrotha({
     required this.propertyKey,
     required this.storage,
-    String endpoint = 'https://edge.bivrotha.net',
+    String endpoint = 'https://edge.bivrotha.com',
     this.batchSize = 20,
     this.maxQueue = 500,
     this.locale,
