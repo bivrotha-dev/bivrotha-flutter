@@ -283,25 +283,26 @@ class Bivrotha {
     return out;
   }
 
-  /// Ranks candidate item ids for this user; empty without personalization consent.
-  Future<List<({String id, double score})>> recommend(List<String> candidateIds, {int limit = 6}) async {
-    if (!_canPersonalize) return [];
+  /// The one recommend body (docs/recommendations.md). Without consent nothing is sent and the
+  /// result is empty; with consent but no personalization the subject is left out, so the edge
+  /// answers non-personally (trending, then popular).
+  Future<Recommendations> recommendWith(RecommendRequest q) async {
+    if (_status != ConsentStatus.granted) {
+      return const Recommendations(fallback: 'no_consent', items: []);
+    }
     final res = await _client.post(
       Uri.parse('$endpoint/v1/recommend?k=${Uri.encodeQueryComponent(propertyKey)}'),
       headers: {'content-type': 'application/json'},
-      body: jsonEncode({
-        'subjectId': subjectId,
-        'purpose': 'PURPOSE_RECOMMENDATIONS',
-        'candidateIds': candidateIds,
-        'limit': limit,
-      }),
+      body: jsonEncode(q.toJson(subject: _personalization ? subjectId : null)),
     );
     if (res.statusCode < 200 || res.statusCode >= 300) throw BivrothaException(res.statusCode);
-    return [
-      for (final i in ((jsonDecode(res.body) as Map<String, dynamic>)['items'] as List? ?? const [])
-          .cast<Map<String, dynamic>>())
-        (id: i['itemId'] as String, score: (i['score'] as num? ?? 0).toDouble()),
-    ];
+    return Recommendations.fromJson(jsonDecode(res.body) as Map<String, dynamic>);
+  }
+
+  /// Re-ranks candidate item ids for this user (`candidateIds` mode); empty without personalization.
+  Future<List<RecItem>> recommend(List<String> candidateIds, {int limit = 6}) async {
+    if (!_canPersonalize) return [];
+    return (await recommendWith(RecommendRequest(candidateIds: candidateIds, limit: limit))).items;
   }
 
   Future<void> track(String name, [Map<String, Object?> attrs = const {}]) async {
@@ -396,4 +397,88 @@ class Bivrotha {
       'provenance': {'sdk': 'bivrotha-flutter', 'sdkVersion': sdkVersion},
     };
   }
+}
+
+/// The one recommend body (docs/recommendations.md). Every field is optional.
+class RecommendRequest {
+  const RecommendRequest({
+    this.slot,
+    this.catalog,
+    this.strategy,
+    this.itemId,
+    this.segmentId,
+    this.candidateIds,
+    this.seenIds,
+    this.filters,
+    this.rules,
+    this.limit,
+    this.purpose,
+    this.fields,
+  });
+
+  final String? slot, catalog, strategy, itemId, segmentId, purpose;
+  final List<String>? candidateIds, seenIds, fields;
+
+  /// Sent as-is: see docs/recommendations.md section 6.
+  final Map<String, Object?>? filters, rules;
+  final int? limit;
+
+  Map<String, Object?> toJson({String? subject}) => {
+        if (subject != null) 'subject': subject,
+        if (slot != null) 'slot': slot,
+        if (catalog != null) 'catalog': catalog,
+        if (strategy != null) 'strategy': strategy,
+        if (itemId != null) 'itemId': itemId,
+        if (segmentId != null) 'segmentId': segmentId,
+        if (candidateIds != null) 'candidateIds': candidateIds,
+        if (seenIds != null) 'seenIds': seenIds,
+        if (filters != null) 'filters': filters,
+        if (rules != null) 'rules': rules,
+        if (limit != null) 'limit': limit,
+        if (purpose != null) 'purpose': purpose,
+        if (fields != null) 'fields': fields,
+      };
+}
+
+class RecItem {
+  const RecItem(this.id, this.score, {this.reasonCode, this.reasonText, this.fields = const {}});
+
+  final String id;
+  final double score;
+  final String? reasonCode, reasonText;
+
+  /// Catalog fields as returned (title, url, image, price, currency, ...).
+  final Map<String, Object?> fields;
+
+  factory RecItem.fromJson(Map<String, dynamic> j) {
+    final reason = j['reason'] as Map<String, dynamic>?;
+    return RecItem(
+      (j['id'] ?? j['itemId']) as String,
+      (j['score'] as num? ?? 0).toDouble(), // protojson omits zero doubles
+      reasonCode: reason?['code'] as String?,
+      reasonText: reason?['text'] as String?,
+      fields: {
+        for (final e in j.entries)
+          if (!const {'id', 'itemId', 'score', 'reason'}.contains(e.key)) e.key: e.value,
+      },
+    );
+  }
+}
+
+/// The recommend response. Send [recId] with recommendation_shown / clicked / converted.
+class Recommendations {
+  const Recommendations({this.recId, this.strategy, this.fallback, required this.items});
+
+  final String? recId, strategy, fallback;
+  final List<RecItem> items;
+
+  factory Recommendations.fromJson(Map<String, dynamic> j) => Recommendations(
+        recId: j['recId'] as String?,
+        strategy: j['strategy'] as String?,
+        fallback: j['fallback'] as String?,
+        items: [
+          for (final i in (j['items'] as List? ?? const []).cast<Map<String, dynamic>>())
+            if (i['id'] != null || i['itemId'] != null) RecItem.fromJson(i),
+        ],
+      );
 }

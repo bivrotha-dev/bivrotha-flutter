@@ -74,8 +74,28 @@ void main() {
     expect(recs.map((r) => r.id), ['b', 'a']);
     expect(recs.map((r) => r.score), [2.0, 0.0]);
     final body = jsonDecode(e.reads.last.body) as Map<String, dynamic>;
-    expect(body['subjectId'], 'acct 1');
-    expect(body['purpose'], 'PURPOSE_RECOMMENDATIONS');
+    expect(body['subject'], 'acct 1');
+    expect(body['candidateIds'], ['a', 'b']);
+    expect(body.containsKey('subjectId'), isFalse);
+  });
+
+  test('recommendWith sends the one body, non-personal without personalization', () async {
+    final e = FakeEdge()
+      ..routes['/v1/recommend'] = '{"recId":"r1","strategy":"trending","items":[{"id":"x","score":3,'
+          '"reason":{"code":"trending","text":"Trending now"},"title":"Shoe"}]}';
+    final c = make(e);
+    expect((await c.recommendWith(const RecommendRequest(slot: 'home'))).items, isEmpty);
+    expect(e.reads, isEmpty); // no consent: nothing sent
+    await c.setConsent(ConsentStatus.granted);
+    final out = await c.recommendWith(const RecommendRequest(
+        catalog: 'shop', strategy: 'similar', itemId: 'sku-1', filters: {'inStock': true}, limit: 4));
+    expect(out.recId, 'r1');
+    expect(out.items.single.reasonCode, 'trending');
+    expect(out.items.single.fields['title'], 'Shoe');
+    final body = jsonDecode(e.reads.last.body) as Map<String, dynamic>;
+    expect(body.containsKey('subject'), isFalse); // personalization off: non-personal answer
+    expect(body, {'catalog': 'shop', 'strategy': 'similar', 'itemId': 'sku-1', 'filters': {'inStock': true},
+        'limit': 4});
   });
 
   test('personalization survives restart and revoke purges it', () async {
