@@ -38,17 +38,45 @@ class FileStorage implements Storage {
   }
 }
 
-/// Flushes the queue when the app is paused or detached.
+/// App lifecycle events: `app_opened` (cold on creation, then on each resume),
+/// `app_backgrounded` plus a flush when the app is paused or detached.
 class BivrothaLifecycle with WidgetsBindingObserver {
   BivrothaLifecycle(this.client) {
     WidgetsBinding.instance.addObserver(this);
+    client.track('app_opened', {'cold': true});
   }
   final Bivrotha client;
+  bool _foreground = true;
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState s) {
-    if (s == AppLifecycleState.paused || s == AppLifecycleState.detached) client.flush();
+    if (s == AppLifecycleState.resumed && !_foreground) {
+      _foreground = true;
+      client.track('app_opened', {'cold': false});
+    } else if ((s == AppLifecycleState.paused || s == AppLifecycleState.detached) && _foreground) {
+      _foreground = false;
+      client.track('app_backgrounded').then((_) => client.flush());
+    }
   }
 
   void dispose() => WidgetsBinding.instance.removeObserver(this);
+}
+
+/// Screen tracking: `MaterialApp(navigatorObservers: [BivrothaScreenObserver(bvr)])`.
+/// Emits screen_view for named routes as they are pushed, replaced or revealed by a pop.
+class BivrothaScreenObserver extends NavigatorObserver {
+  BivrothaScreenObserver(this.client);
+  final Bivrotha client;
+
+  void _show(Route<dynamic>? r) {
+    final name = r?.settings.name;
+    if (name != null && name.isNotEmpty) client.screen(name);
+  }
+
+  @override
+  void didPush(Route<dynamic> route, Route<dynamic>? previousRoute) => _show(route);
+  @override
+  void didReplace({Route<dynamic>? newRoute, Route<dynamic>? oldRoute}) => _show(newRoute);
+  @override
+  void didPop(Route<dynamic> route, Route<dynamic>? previousRoute) => _show(previousRoute);
 }

@@ -14,19 +14,26 @@ Map<String, dynamic> _fixture() {
 }
 
 void main() {
+  final inv = _fixture()['invariants'] as Map<String, dynamic>;
+  for (final v in (_fixture()['bucket'] as List).cast<Map<String, dynamic>>()) {
+    test('bucket ${v['salt']}/${v['flag']}/${v['subject']}', () {
+      expect(bucket(v['salt'], v['flag'], v['subject']).toStringAsFixed(12), v['value']);
+    });
+  }
   for (final c in (_fixture()['cases'] as List).cast<Map<String, dynamic>>()) {
     test(c['name'], () async {
       final storage = MemoryStorage(); // survives "restart": shared by every client
       final sent = <List<String>>[];
+      final events = <Map<String, dynamic>>[];
       final paths = <String>[];
       var net = 'ok';
       final edge = MockClient((req) async {
         if (net == 'offline') throw http.ClientException('offline');
         if (net == '503') return http.Response('', 503);
         paths.add('${req.url.path}?${req.url.query}');
-        sent.add([
-          for (final e in (jsonDecode(req.body)['events'] as List)) e['eventName'] as String
-        ]);
+        final evs = (jsonDecode(req.body)['events'] as List).cast<Map<String, dynamic>>();
+        events.addAll(evs);
+        sent.add([for (final e in evs) e['eventName'] as String]);
         return http.Response('{}', 200);
       });
       Bivrotha make() => Bivrotha(propertyKey: 'pk', storage: storage, client: edge);
@@ -34,7 +41,9 @@ void main() {
       for (final s in (c['steps'] as List).cast<Map<String, dynamic>>()) {
         switch (s['do']) {
           case 'track':
-            await client.track(s['name'] as String);
+            for (var i = 0; i < ((s['times'] as int?) ?? 1); i++) {
+              await client.track(s['name'] as String);
+            }
           case 'flush':
             await client.flush();
           case 'consent':
@@ -48,7 +57,13 @@ void main() {
         }
       }
       final x = c['expect'] as Map<String, dynamic>;
-      expect(sent, x['sent']);
+      if (x['sent'] != null) expect(sent, x['sent']);
+      if (x['sentCounts'] != null) expect([for (final b in sent) b.length], x['sentCounts']);
+      for (final e in events) {
+        expect(e['eventId'], matches(RegExp(inv['eventId'] as String)));
+        expect(e['purposes'], contains(inv['purpose']));
+        expect(e['schemaVersion'], inv['schemaVersion']);
+      }
       if (x['path'] != null) expect(paths.first, x['path']);
       if (x['storageEmpty'] == true) expect(storage.m, isEmpty);
       if (x['queueEmpty'] == true) {

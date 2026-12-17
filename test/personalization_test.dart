@@ -1,0 +1,134 @@
+import 'dart:convert';
+
+import 'package:bivrotha/bivrotha_core.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+import 'package:test/test.dart';
+
+const flagJson =
+    '{"flags":[{"key":"checkout","enabled":true,"default_variant":"control","variants":[{"key":"treatment","weight":1}]}]}';
+
+class FakeEdge {
+  final routes = <String, String>{};
+  final reads = <http.Request>[];
+  final events = <Map<String, dynamic>>[];
+  var readStatus = 200;
+  late final client = MockClient((req) async {
+    if (req.url.path == '/v1/batch') {
+      events.addAll((jsonDecode(req.body)['events'] as List).cast<Map<String, dynamic>>());
+      return http.Response('{}', 202);
+    }
+    reads.add(req);
+    final hit = routes.entries.where((e) => req.url.path.endsWith(e.key));
+    return http.Response(hit.isEmpty ? '{}' : hit.first.value, readStatus);
+  });
+}
+
+Bivrotha make(FakeEdge e, [Storage? s]) => Bivrotha(
+    propertyKey: 'pk', storage: s ?? MemoryStorage(), endpoint: 'https://e', batchSize: 1, client: e.client);
+
+void main() {
+  test('fails closed with no network call until both consents are given', () async {
+    final e = FakeEdge()..routes['/v1/flags'] = flagJson;
+    final c = make(e);
+    expect(await c.variant('checkout'), 'control');
+    await c.setConsent(ConsentStatus.granted);
+    expect(await c.variant('checkout', fallback: 'off'), 'off');
+    expect(await c.features(['*']), isEmpty);
+    expect(await c.recommend(['a']), isEmpty);
+    expect(e.reads, isEmpty);
+  });
+
+  test('flags evaluate locally with one exposure', () async {
+    final e = FakeEdge()..routes['/v1/flags'] = flagJson;
+    final c = make(e);
+    await c.setConsent(ConsentStatus.granted);
+    await c.setPersonalization(true);
+    expect(await c.variant('checkout'), 'treatment');
+    expect(await c.variant('checkout'), 'treatment');
+    expect(await c.variant('missing', fallback: 'x'), 'x');
+    expect(e.reads, hasLength(1));
+    expect(e.events.where((x) => x['eventName'] == r'$exposure'), hasLength(1));
+  });
+
+  test('flag read failure returns the fallback', () async {
+    final e = FakeEdge()..readStatus = 500;
+    final c = make(e);
+    await c.setConsent(ConsentStatus.granted);
+    await c.setPersonalization(true);
+    expect(await c.variant('checkout', fallback: 'safe'), 'safe');
+  });
+
+  test('features and recommend', () async {
+    final e = FakeEdge()
+      ..routes['/features'] =
+          '{"features":[{"key":"interest.shoes","value":0.7},{"key":"interest.bags"},{"key":"ltv","value":3}]}'
+      ..routes['/v1/recommend'] = '{"items":[{"itemId":"b","score":2},{"itemId":"a"}]}';
+    final c = make(e);
+    await c.setConsent(ConsentStatus.granted);
+    await c.setPersonalization(true);
+    await c.identify('acct 1');
+    expect(await c.features(['interest.*']), {'interest.shoes': 0.7, 'interest.bags': 0.0});
+    expect(e.reads.last.url.toString(), 'https://e/v1/profiles/acct%201/features?k=pk&purpose=personalization');
+    final recs = await c.recommend(['a', 'b'], limit: 2);
+    expect(recs.map((r) => r.id), ['b', 'a']);
+    expect(recs.map((r) => r.score), [2.0, 0.0]);
+    final body = jsonDecode(e.reads.last.body) as Map<String, dynamic>;
+    expect(body['subjectId'], 'acct 1');
+    expect(body['purpose'], 'PURPOSE_RECOMMENDATIONS');
+  });
+
+  test('personalization survives restart and revoke purges it', () async {
+    final e = FakeEdge();
+    final s = MemoryStorage();
+    final c = make(e, s);
+    await c.setConsent(ConsentStatus.granted);
+    await c.setPersonalization(true);
+    final c2 = make(e, s);
+    await c2.setConsent(ConsentStatus.granted);
+    expect(c2.personalization, isTrue);
+    await c2.setConsent(ConsentStatus.denied);
+    expect(c2.personalization, isFalse);
+    expect(s.m.containsKey('bvr_pz'), isFalse);
+  });
+
+  test('evaluate respects audience and rollout; glob escapes', () {
+    Flag f({String? audience, double? pct}) => Flag(
+        key: 'checkout',
+        enabled: true,
+        defaultVariant: 'control',
+        variants: [(key: 't', weight: 1)],
+        audience: audience,
+        rolloutPct: pct);
+    expect(evaluate(f(audience: 'vip'), 'u1').variant, 'control');
+    expect(evaluate(f(audience: 'vip'), 'u1', ['vip']).variant, 't');
+    expect(evaluate(f(pct: 0), 'u1').exposure, isFalse);
+    expect(globMatch('a.b*', 'a.bc'), isTrue);
+    expect(globMatch('a.b*', 'axbc'), isFalse);
+  });
+
+  test('screens, deep links, push token and wire shape', () async {
+    final e = FakeEdge();
+    final c = make(e);
+    await c.setConsent(ConsentStatus.granted);
+    await c.screen('Home');
+    await c.screen('Cart');
+    await c.openUri(Uri.parse('myapp://product/1?utm_source=mail&token=secret#x'));
+    await c.setPushToken('tok');
+    expect(e.events[1]['attributes'], {'screen': 'Cart', 'from': 'Home'});
+    expect(e.events[2]['attributes'], {'link': 'myapp://product/1', 'utm_source': 'mail'});
+    expect(e.events[3]['attributes'], {'provider': 'fcm', 'token': 'tok'});
+    for (final ev in e.events) {
+      expect(ev['purposes'], ['PURPOSE_ANALYTICS']);
+    }
+  });
+
+  test('concurrent tracks never lose events', () async {
+    final e = FakeEdge();
+    final c = Bivrotha(propertyKey: 'pk', storage: MemoryStorage(), client: e.client);
+    await c.setConsent(ConsentStatus.granted);
+    await Future.wait([for (var i = 0; i < 5; i++) c.track('e$i')]);
+    await c.flush();
+    expect(e.events.map((x) => x['eventName']), ['e0', 'e1', 'e2', 'e3', 'e4']);
+  });
+}
