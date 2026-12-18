@@ -69,7 +69,7 @@ void main() {
     await c.setPersonalization(true);
     await c.identify('acct 1');
     expect(await c.features(['interest.*']), {'interest.shoes': 0.7, 'interest.bags': 0.0});
-    expect(e.reads.last.url.toString(), 'https://e/v1/profiles/acct%201/features?k=pk&purpose=personalization');
+    expect(e.reads.last.url.toString(), 'https://e/v1/profiles/acct%201/features?k=pk&purpose=personalization&keys=interest.*');
     final recs = await c.recommend(['a', 'b'], limit: 2);
     expect(recs.map((r) => r.id), ['b', 'a']);
     expect(recs.map((r) => r.score), [2.0, 0.0]);

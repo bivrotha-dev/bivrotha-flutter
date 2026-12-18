@@ -459,7 +459,8 @@ class Bivrotha {
   Future<Map<String, double>> features(List<String> patterns) async {
     if (!_canPersonalize) return {};
     final res = await _client.get(Uri.parse('$endpoint/v1/profiles/${Uri.encodeComponent(subjectId)}/features'
-        '?k=${Uri.encodeQueryComponent(propertyKey)}&purpose=personalization'),
+        '?k=${Uri.encodeQueryComponent(propertyKey)}&purpose=personalization'
+        '${patterns.map((p) => '&keys=${Uri.encodeQueryComponent(p)}').join()}'),
         headers: _visitorHeaders);
     if (res.statusCode < 200 || res.statusCode >= 300) throw BivrothaException(res.statusCode);
     final out = <String, double>{};
@@ -591,6 +592,32 @@ class Bivrotha {
 
   /// Clears every stated preference.
   Future<Map<String, dynamic>?> clearPreferences() => _prefs('DELETE');
+
+  /// Native in-app channel: unread journey messages, newest first. Sending already required the
+  /// journey's consent purpose, so reading needs only consent (a stable id). Empty before consent.
+  Future<List<Map<String, dynamic>>> messages({int? limit}) async {
+    if (_status != ConsentStatus.granted) return const [];
+    final res = await _client.get(
+        Uri.parse('$endpoint${_msgPath()}?k=${Uri.encodeQueryComponent(propertyKey)}'
+            '${limit != null ? '&limit=$limit' : ''}'),
+        headers: _visitorHeaders);
+    if (res.statusCode < 200 || res.statusCode >= 300) throw BivrothaException(res.statusCode);
+    return ((jsonDecode(res.body) as Map<String, dynamic>)['messages'] as List? ?? const [])
+        .cast<Map<String, dynamic>>();
+  }
+
+  /// Marks messages read once shown or dismissed; returns how many changed.
+  Future<int> markRead(List<String> ids) async {
+    if (_status != ConsentStatus.granted || ids.isEmpty) return 0;
+    final res = await _client.post(
+        Uri.parse('$endpoint${_msgPath()}/read?k=${Uri.encodeQueryComponent(propertyKey)}'),
+        headers: {..._visitorHeaders, 'content-type': 'application/json'},
+        body: jsonEncode({'ids': ids.take(100).toList()}));
+    if (res.statusCode < 200 || res.statusCode >= 300) throw BivrothaException(res.statusCode);
+    return ((jsonDecode(res.body) as Map<String, dynamic>)['read'] as num? ?? 0).toInt();
+  }
+
+  String _msgPath() => Routes.messages.replaceFirst('{subject}', Uri.encodeComponent(subjectId));
 
   Future<Map<String, dynamic>?> _prefs(String method, [Object? body]) async {
     if (_status != ConsentStatus.granted) return null;

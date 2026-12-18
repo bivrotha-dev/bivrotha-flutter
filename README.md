@@ -53,12 +53,13 @@ The core (`package:bivrotha/bivrotha_core.dart`) has no Flutter imports; supply 
 | `refreshConfig()`, `config`                                        | `GET /v1/sdk-config`                 | `enabled: false` is the kill switch: the queue is purged, nothing is tracked |
 | `profile(include:, keys:, explain:)`                               | `GET /v1/profiles/{subject}`         | null without personalization consent                                         |
 | `getPreferences()`, `setPreferences(values)`, `clearPreferences()` | `/v1/profiles/{subject}/preferences` | analytics consent is enough                                                  |
+| `messages(limit:)`, `markRead(ids)` | `/v1/profiles/{subject}/messages[/read]` | in-app journey messages; analytics consent is enough |
 | `maxAccountsPerDevice` (default 3)                                 |                                      | shared devices: an account past the cap gets a fresh anonymous id            |
 
 The iOS build bundles the App Store privacy manifest (`ios/Resources/PrivacyInfo.xcprivacy`).
 
 ## Compatibility and support
 
-- Feature support across every SDK: [SDK support matrix](SUPPORT-MATRIX.md). Every mobile SDK passes the same conformance tests (`mobile-conformance.json`: consent gating, batching, retries, UUIDv7 ids, purposes); every server SDK passes `conformance.json`.
+- Feature support across every SDK: [SDK support matrix](SUPPORT-MATRIX.md). Every SDK runs the one shared conformance file (`sdk/conformance.json`, `testdata/conformance.json` in this repo): consent gating, batching, retries, UUIDv7 ids, purposes.
 - Versioning: semver. Before 1.0 a minor release may change the API and says so in `CHANGELOG.md`; see the [stability promise](STABILITY.md).
 - This repository is a read-only mirror of the SDK in the Bivrotha monorepo. Open issues here; changes land upstream and sync automatically.

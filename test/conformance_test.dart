@@ -7,10 +7,10 @@ import 'package:http/testing.dart';
 import 'package:test/test.dart';
 
 Map<String, dynamic> _fixture() {
-  final f = File('testdata/mobile-conformance.json').existsSync()
-      ? File('testdata/mobile-conformance.json')
-      : File('../react-native/mobile-conformance.json');
-  return jsonDecode(f.readAsStringSync()) as Map<String, dynamic>;
+  final f = File('testdata/conformance.json').existsSync()
+      ? File('testdata/conformance.json')
+      : File('../conformance.json');
+  return (jsonDecode(f.readAsStringSync()) as Map<String, dynamic>)['mobile'] as Map<String, dynamic>;
 }
 
 Map<String, dynamic> _vectors() {
