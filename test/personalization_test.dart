@@ -187,4 +187,41 @@ void main() {
     await c.flush();
     expect(e.events.map((x) => x['eventName']), ['e0', 'e1', 'e2', 'e3', 'e4']);
   });
+
+  test('alias, group, kill switch, account cap, profile and preferences', () async {
+    final e = FakeEdge()
+      ..routes['/preferences'] = '{"values":{"tone":"short"}}'
+      ..routes['/v1/sdk-config'] = '{"maxAccountsPerDevice":2}'
+      ..routes[''] = '{"known":true}';
+    final c = make(e);
+    await c.setConsent(ConsentStatus.granted);
+    await c.refreshConfig();
+    final first = c.subjectId;
+    await c.alias('old-anon');
+    await c.group('acme', {'plan': 'pro'});
+    await c.identify('a1');
+    await c.identify('a2');
+    await c.reset();
+    final anon = c.subjectId;
+    await c.identify('a3'); // third account on a cap of 2: fresh anonymous id
+    expect(e.events.last['subject']['propertyIdScoped'], isNot(anon));
+    expect(first, isNotEmpty);
+    expect(e.events.firstWhere((x) => x['eventName'] == 'alias')['attributes']['previousId'],
+        'old-anon');
+    expect(e.events.firstWhere((x) => x['eventName'] == 'identify')['attributes'][r'$group_id'],
+        'acme');
+    expect(await c.profile(), isNull);
+    await c.setPersonalization(true);
+    expect(await c.profile(explain: true), {'known': true});
+    expect(e.reads.last.url.queryParameters['explain'], '1');
+    expect(await c.setPreferences({'tone': 'short'}), {
+      'values': {'tone': 'short'}
+    });
+    expect(e.reads.last.method, 'PUT');
+    e.routes['/v1/sdk-config'] = '{"enabled":false}';
+    await c.refreshConfig();
+    final n = e.events.length;
+    await c.track('x');
+    expect(e.events.length, n);
+  });
 }
