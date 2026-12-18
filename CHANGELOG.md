@@ -2,8 +2,7 @@
 
 All notable changes to this SDK. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow [semver](https://semver.org/) (see STABILITY.md).
 
-## [Unreleased]
-
+## [0.3.0] - 2026-12-18
 ### Added
 
 - `alias`, `group` (`$group_id` on later events), `refreshConfig` with the remote kill switch, `profile`, `getPreferences` / `setPreferences` / `clearPreferences`, and `maxAccountsPerDevice` (shared-device cap, default 3). The iOS build bundles the App Store privacy manifest (`ios/Resources/PrivacyInfo.xcprivacy`).
