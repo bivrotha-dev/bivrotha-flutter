@@ -22,4 +22,10 @@ class Routes {
   static const eventFate = '/v1/events/{id}';
   static const group = '/v1/groups/{group}';
   static const messages = '/v1/profiles/{subject}/messages';
+  static const traits = '/v1/traits';
+  static const groupEvent = '/v1/group';
+  static const profileLookup = '/v1/profiles/lookup';
+  static const bulkImport = '/v1/import';
+  static const segmentMembership = '/v1/segments/{segment}/membership/{subject}';
+  static const consent = '/v1/consent/{subject}';
 }
