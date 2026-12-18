@@ -3,6 +3,8 @@ import 'dart:math';
 
 import 'package:http/http.dart' as http;
 
+import 'routes.g.dart';
+
 enum ConsentStatus { granted, denied, unknown }
 
 /// Minimal key-value persistence; the Flutter layer supplies a file-backed one.
@@ -436,7 +438,7 @@ class Bivrotha {
   void refreshFlags() => _flags = null;
 
   Future<Map<String, Flag>> _loadFlags() async {
-    final res = await _client.get(Uri.parse('$endpoint/v1/flags?k=${Uri.encodeQueryComponent(propertyKey)}'));
+    final res = await _client.get(Uri.parse('$endpoint${Routes.flags}?k=${Uri.encodeQueryComponent(propertyKey)}'));
     if (res.statusCode < 200 || res.statusCode >= 300) throw BivrothaException(res.statusCode);
     final doc = jsonDecode(res.body) as Map<String, dynamic>;
     _flagEnv = doc['environment'] as String?;
@@ -468,7 +470,7 @@ class Bivrotha {
       return const Recommendations(fallback: 'no_consent', items: []);
     }
     final res = await _client.post(
-      Uri.parse('$endpoint/v1/recommend?k=${Uri.encodeQueryComponent(propertyKey)}'),
+      Uri.parse('$endpoint${Routes.recommend}?k=${Uri.encodeQueryComponent(propertyKey)}'),
       headers: {'content-type': 'application/json'},
       body: jsonEncode(q.toJson(subject: _personalization ? subjectId : null)),
     );
@@ -540,7 +542,7 @@ class Bivrotha {
   /// switch: the queue is purged and nothing is tracked until a later config re-enables it.
   Future<Map<String, dynamic>> refreshConfig() async {
     final res = await _client
-        .get(Uri.parse('$endpoint/v1/sdk-config?k=${Uri.encodeQueryComponent(propertyKey)}'));
+        .get(Uri.parse('$endpoint${Routes.sdkConfig}?k=${Uri.encodeQueryComponent(propertyKey)}'));
     if (res.statusCode < 200 || res.statusCode >= 300) throw BivrothaException(res.statusCode);
     final j = jsonDecode(res.body);
     _cfg = j is Map<String, dynamic> ? j : const {};
@@ -636,7 +638,7 @@ class Bivrotha {
       q.length > maxQueue ? q.sublist(q.length - maxQueue) : q;
 
   Future<http.Response> _post(List<Map<String, dynamic>> events) => _client.post(
-        Uri.parse('$endpoint/v1/batch?k=${Uri.encodeQueryComponent(propertyKey)}'),
+        Uri.parse('$endpoint${Routes.batch}?k=${Uri.encodeQueryComponent(propertyKey)}'),
         headers: {'content-type': 'application/json'},
         body: jsonEncode({'events': events}),
       );
