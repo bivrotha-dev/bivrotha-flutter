@@ -17,4 +17,9 @@ class Routes {
   static const visitorTokens = '/v1/visitor-tokens';
   static const profileChanges = '/v1/profiles/changes';
   static const profileChangesStream = '/v1/profiles/changes/stream';
+  static const preferenceHistory = '/v1/profiles/{subject}/preferences/history';
+  static const alias = '/v1/alias';
+  static const eventFate = '/v1/events/{id}';
+  static const group = '/v1/groups/{group}';
+  static const messages = '/v1/profiles/{subject}/messages';
 }
