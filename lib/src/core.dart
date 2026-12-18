@@ -299,6 +299,15 @@ class Bivrotha {
   List<Map<String, dynamic>> _mem = [];
   String _anon = uuidv7();
   String? _accountId;
+  String? _visitorToken;
+
+  /// Sets the visitor token (PRO-6) your server minted for this app's anonymous id with
+  /// POST /v1/visitor-tokens. It is sent as X-Bivrotha-Visitor on profile, preference and feature
+  /// calls; the edge refuses those calls from a public key without one. Null clears it.
+  void setVisitorToken(String? token) => _visitorToken = token;
+
+  Map<String, String> get _visitorHeaders =>
+      _visitorToken == null ? const {} : {'X-Bivrotha-Visitor': _visitorToken!};
   String? _screen;
   bool _sending = false;
   Future<void> _chain = Future.value();
@@ -450,7 +459,8 @@ class Bivrotha {
   Future<Map<String, double>> features(List<String> patterns) async {
     if (!_canPersonalize) return {};
     final res = await _client.get(Uri.parse('$endpoint/v1/profiles/${Uri.encodeComponent(subjectId)}/features'
-        '?k=${Uri.encodeQueryComponent(propertyKey)}&purpose=personalization'));
+        '?k=${Uri.encodeQueryComponent(propertyKey)}&purpose=personalization'),
+        headers: _visitorHeaders);
     if (res.statusCode < 200 || res.statusCode >= 300) throw BivrothaException(res.statusCode);
     final out = <String, double>{};
     for (final f in ((jsonDecode(res.body) as Map<String, dynamic>)['features'] as List? ?? const [])
@@ -566,7 +576,7 @@ class Bivrotha {
       if (explain) 'explain': '1',
     };
     final res = await _client.get(Uri.parse('$endpoint/v1/profiles/${Uri.encodeComponent(subjectId)}')
-        .replace(queryParameters: q));
+        .replace(queryParameters: q), headers: _visitorHeaders);
     if (res.statusCode < 200 || res.statusCode >= 300) throw BivrothaException(res.statusCode);
     return jsonDecode(res.body) as Map<String, dynamic>;
   }
@@ -588,6 +598,7 @@ class Bivrotha {
         method,
         Uri.parse('$endpoint/v1/profiles/${Uri.encodeComponent(subjectId)}/preferences'
             '?k=${Uri.encodeQueryComponent(propertyKey)}'));
+    req.headers.addAll(_visitorHeaders);
     if (body != null) {
       req.headers['content-type'] = 'application/json';
       req.body = jsonEncode(body);
