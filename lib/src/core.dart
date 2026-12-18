@@ -722,6 +722,7 @@ class RecommendRequest {
     this.itemId,
     this.segmentId,
     this.candidateIds,
+    this.candidates,
     this.seenIds,
     this.filters,
     this.rules,
@@ -732,6 +733,9 @@ class RecommendRequest {
 
   final String? slot, catalog, strategy, itemId, segmentId, purpose;
   final List<String>? candidateIds, seenIds, fields;
+
+  /// Re-rank with attributes: id, brand, size, category, price (number or {amount, currency}), ...
+  final List<Map<String, Object?>>? candidates;
 
   /// Sent as-is: see docs/recommendations.md section 6.
   final Map<String, Object?>? filters, rules;
@@ -745,6 +749,7 @@ class RecommendRequest {
         if (itemId != null) 'itemId': itemId,
         if (segmentId != null) 'segmentId': segmentId,
         if (candidateIds != null) 'candidateIds': candidateIds,
+        if (candidates != null) 'candidates': candidates,
         if (seenIds != null) 'seenIds': seenIds,
         if (filters != null) 'filters': filters,
         if (rules != null) 'rules': rules,
@@ -781,10 +786,14 @@ class RecItem {
 
 /// The recommend response. Send [recId] with recommendation_shown / clicked / converted.
 class Recommendations {
-  const Recommendations({this.recId, this.strategy, this.fallback, required this.items});
+  const Recommendations(
+      {this.recId, this.strategy, this.fallback, required this.items, this.removed = const []});
 
   final String? recId, strategy, fallback;
   final List<RecItem> items;
+
+  /// Re-rank mode: candidates you sent that were left out, as {id, reason}.
+  final List<({String id, String reason})> removed;
 
   factory Recommendations.fromJson(Map<String, dynamic> j) => Recommendations(
         recId: j['recId'] as String?,
@@ -793,6 +802,10 @@ class Recommendations {
         items: [
           for (final i in (j['items'] as List? ?? const []).cast<Map<String, dynamic>>())
             if (i['id'] != null || i['itemId'] != null) RecItem.fromJson(i),
+        ],
+        removed: [
+          for (final r in (j['removed'] as List? ?? const []).cast<Map<String, dynamic>>())
+            (id: r['id'] as String, reason: r['reason'] as String? ?? ''),
         ],
       );
 }

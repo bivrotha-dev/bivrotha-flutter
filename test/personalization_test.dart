@@ -224,4 +224,15 @@ void main() {
     await c.track('x');
     expect(e.events.length, n);
   });
+
+  test('candidates and removed', () {
+    final b = const RecommendRequest(candidates: [
+      {'id': 'n', 'brand': 'Nike', 'size': 10.5},
+    ]).toJson(subject: 's1');
+    expect((b['candidates'] as List).first, {'id': 'n', 'brand': 'Nike', 'size': 10.5});
+    final r = Recommendations.fromJson(
+        jsonDecode('{"items":[],"removed":[{"id":"v1","reason":"seen"}]}') as Map<String, dynamic>);
+    expect(r.removed.single.id, 'v1');
+    expect(r.removed.single.reason, 'seen');
+  });
 }
