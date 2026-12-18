@@ -10,6 +10,8 @@ class Routes {
   static const flags = '/v1/flags';
   static const flagsStream = '/v1/flags/stream';
   static const recommend = '/v1/recommend';
+  static const lookalike = '/v1/lookalike';
+  static const lookalikeScore = '/v1/lookalike/score';
   static const sdkConfig = '/v1/sdk-config';
   static const profile = '/v1/profiles/{subject}';
   static const profileFeatures = '/v1/profiles/{subject}/features';

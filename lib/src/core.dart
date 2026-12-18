@@ -489,6 +489,30 @@ class Bivrotha {
     return Recommendations.fromJson(jsonDecode(res.body) as Map<String, dynamic>);
   }
 
+  /// What users like this one went on to do (POST /v1/lookalike, docs/lookalikes.md): aggregates
+  /// over at least 50 similar past users, never ids. [context] is the first request and session
+  /// (referrer, utm, userAgent, landingUrl, localHour, events); [options] may hold subject, consent,
+  /// scope, outcomes and explain. Nothing is attached for you: without subject and consent this is
+  /// an anonymous, context-only query.
+  Future<Map<String, dynamic>> lookalike([Map<String, Object?>? context, Map<String, Object?> options = const {}]) =>
+      _postJson(Routes.lookalike, {...options, 'context': context});
+
+  /// Similarity to a seed (segment, audience, list, `best_customers`): score, percentile.
+  Future<Map<String, dynamic>> lookalikeScore(String seed, [Map<String, Object?> options = const {}]) {
+    if (seed.isEmpty) throw ArgumentError.value(seed, 'seed', 'required');
+    return _postJson(Routes.lookalikeScore, {'seed': seed, ...options});
+  }
+
+  Future<Map<String, dynamic>> _postJson(String route, Map<String, Object?> fields) async {
+    final res = await _client.post(
+      Uri.parse('$endpoint$route?k=${Uri.encodeQueryComponent(propertyKey)}'),
+      headers: {'content-type': 'application/json'},
+      body: jsonEncode({...fields}..removeWhere((_, v) => v == null)),
+    );
+    if (res.statusCode < 200 || res.statusCode >= 300) throw BivrothaException(res.statusCode);
+    return jsonDecode(res.body) as Map<String, dynamic>;
+  }
+
   /// Re-ranks candidate item ids for this user (`candidateIds` mode); empty without personalization.
   Future<List<RecItem>> recommend(List<String> candidateIds, {int limit = 6}) async {
     if (!_canPersonalize) return [];
