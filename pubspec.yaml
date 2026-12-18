@@ -12,3 +12,9 @@ dependencies:
   path_provider: ^2.1.0
 dev_dependencies:
   test: ^1.25.0
+flutter:
+  plugin:
+    platforms:
+      # iOS only bundles the App Store privacy manifest (ios/Resources/PrivacyInfo.xcprivacy).
+      ios:
+        pluginClass: BivrothaPlugin

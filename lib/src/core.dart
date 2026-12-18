@@ -26,6 +26,7 @@ const sdkVersion = '0.2.0';
 const _qkey = 'bvr_q';
 const _akey = 'bvr_aid';
 const _pkey = 'bvr_pz';
+const _ackey = 'bvr_acc';
 final _rng = Random.secure();
 
 String uuidv7([int? now]) {
@@ -270,6 +271,7 @@ class Bivrotha {
     this.batchSize = 20,
     this.maxQueue = 500,
     this.locale,
+    this.maxAccountsPerDevice = 3,
     http.Client? client,
     int Function()? now,
   })  : endpoint = endpoint.replaceAll(RegExp(r'/$'), ''),
@@ -282,6 +284,11 @@ class Bivrotha {
   final int batchSize;
   final int maxQueue;
   final String? locale;
+
+  /// Shared-device protection (ID-4): at most this many accounts are linked to one anonymous id;
+  /// an account beyond the cap gets a fresh anonymous id first. 0 = no cap. A remote
+  /// `maxAccountsPerDevice` in GET /v1/sdk-config wins.
+  final int maxAccountsPerDevice;
   final http.Client _client;
   final int Function() _now;
 
@@ -296,6 +303,11 @@ class Bivrotha {
   Future<Map<String, Flag>>? _flags;
   final Set<String> _exposed = {};
   String? _flagEnv;
+  String? _groupId;
+  Map<String, dynamic> _cfg = const {};
+
+  /// The last remote config fetched by [refreshConfig].
+  Map<String, dynamic> get config => _cfg;
 
   ConsentStatus get consent => _status;
   bool get personalization => _personalization;
@@ -332,6 +344,7 @@ class Bivrotha {
       await storage.removeItem(_qkey);
       await storage.removeItem(_akey);
       await storage.removeItem(_pkey);
+      await storage.removeItem(_ackey);
       // revoke notice carries no profile data and is never stored
       try {
         await _post([_make('consent.revoke', {})]);
@@ -471,6 +484,7 @@ class Bivrotha {
 
   Future<void> track(String name, [Map<String, Object?> attrs = const {}]) async {
     if (_status == ConsentStatus.denied) return;
+    if (_cfg['enabled'] == false) return; // remote kill switch: not even held
     final e = _make(name, attrs);
     if (_status == ConsentStatus.unknown) {
       _mem = _tail([..._mem, e]);
@@ -485,12 +499,105 @@ class Bivrotha {
   }
 
   Future<void> identify(String accountId) async {
+    if (accountId != _accountId) await _deviceAccount(accountId);
     _accountId = accountId;
     await track('identify');
   }
 
+  /// Accounts linked to this device; past the cap the device gets a fresh anonymous id (ID-4).
+  Future<void> _deviceAccount(String id) async {
+    final granted = _status == ConsentStatus.granted;
+    var list = <String>[];
+    try {
+      final saved = granted ? jsonDecode(await storage.getItem(_ackey) ?? '[]') : const [];
+      if (saved is List) list = saved.whereType<String>().toList();
+    } catch (_) {
+      // corrupt: start over
+    }
+    if (list.contains(id)) return;
+    final cap = (_cfg['maxAccountsPerDevice'] as num?)?.toInt() ?? maxAccountsPerDevice;
+    if (cap > 0 && list.length >= cap) {
+      _anon = uuidv7();
+      _flags = null;
+      _exposed.clear();
+      if (granted) await storage.setItem(_akey, _anon);
+      list = list.sublist(list.length - cap + 1); // forget the oldest so the list stays at the cap
+    }
+    list.add(id);
+    if (granted) await storage.setItem(_ackey, jsonEncode(list));
+  }
+
+  /// Links a previous id (for example the pre-login anonymous id) to the current subject.
+  Future<void> alias(String previousId) => track('alias', {'previousId': previousId});
+
+  /// Associates the user with a group (company, store, team); later events carry `$group_id`.
+  Future<void> group(String id, [Map<String, Object?> traits = const {}]) {
+    _groupId = id;
+    return track('group', {...traits, 'groupId': id});
+  }
+
+  /// Fetches the property's remote SDK config (GET /v1/sdk-config). `enabled: false` is the kill
+  /// switch: the queue is purged and nothing is tracked until a later config re-enables it.
+  Future<Map<String, dynamic>> refreshConfig() async {
+    final res = await _client
+        .get(Uri.parse('$endpoint/v1/sdk-config?k=${Uri.encodeQueryComponent(propertyKey)}'));
+    if (res.statusCode < 200 || res.statusCode >= 300) throw BivrothaException(res.statusCode);
+    final j = jsonDecode(res.body);
+    _cfg = j is Map<String, dynamic> ? j : const {};
+    if (_cfg['enabled'] == false) {
+      _mem = [];
+      await _serial(() => storage.removeItem(_qkey));
+    }
+    return _cfg;
+  }
+
+  /// The user's profile document (GET /v1/profiles/{subject}): only granted purposes, never
+  /// identifiers. Null without personalization consent.
+  Future<Map<String, dynamic>?> profile(
+      {List<String> include = const [], List<String> keys = const [], bool explain = false}) async {
+    if (!_canPersonalize) return null;
+    final q = {
+      'k': propertyKey,
+      'purpose': 'personalization',
+      if (include.isNotEmpty) 'include': include.join(','),
+      if (keys.isNotEmpty) 'keys': keys.join(','),
+      if (explain) 'explain': '1',
+    };
+    final res = await _client.get(Uri.parse('$endpoint/v1/profiles/${Uri.encodeComponent(subjectId)}')
+        .replace(queryParameters: q));
+    if (res.statusCode < 200 || res.statusCode >= 300) throw BivrothaException(res.statusCode);
+    return jsonDecode(res.body) as Map<String, dynamic>;
+  }
+
+  /// The user's stated preferences. Only analytics consent (a stable id) is needed: a person can
+  /// always see what they told us. Null before consent.
+  Future<Map<String, dynamic>?> getPreferences() => _prefs('GET');
+
+  /// Sets preferences; a null value clears one key.
+  Future<Map<String, dynamic>?> setPreferences(Map<String, Object?> values) =>
+      _prefs('PUT', {'values': values});
+
+  /// Clears every stated preference.
+  Future<Map<String, dynamic>?> clearPreferences() => _prefs('DELETE');
+
+  Future<Map<String, dynamic>?> _prefs(String method, [Object? body]) async {
+    if (_status != ConsentStatus.granted) return null;
+    final req = http.Request(
+        method,
+        Uri.parse('$endpoint/v1/profiles/${Uri.encodeComponent(subjectId)}/preferences'
+            '?k=${Uri.encodeQueryComponent(propertyKey)}'));
+    if (body != null) {
+      req.headers['content-type'] = 'application/json';
+      req.body = jsonEncode(body);
+    }
+    final res = await http.Response.fromStream(await _client.send(req));
+    if (res.statusCode < 200 || res.statusCode >= 300) throw BivrothaException(res.statusCode);
+    return jsonDecode(res.body) as Map<String, dynamic>;
+  }
+
   Future<void> reset() async {
     _accountId = null;
+    _groupId = null;
     _anon = uuidv7();
     _mem = [];
     _flags = null;
@@ -557,7 +664,10 @@ class Bivrotha {
       'purposes': ['PURPOSE_ANALYTICS'],
       // context is a closed proto message on the edge: unknown keys reject the whole event
       'context': {if (locale != null) 'locale': locale},
-      'attributes': attributes,
+      'attributes': _groupId != null && eventName != 'consent.revoke' &&
+              !attributes.containsKey(r'$group_id')
+          ? {...attributes, r'$group_id': _groupId}
+          : attributes,
       'provenance': {'sdk': 'bivrotha-flutter', 'sdkVersion': sdkVersion},
     };
   }
