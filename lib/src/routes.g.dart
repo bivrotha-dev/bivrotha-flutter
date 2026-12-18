@@ -15,4 +15,6 @@ class Routes {
   static const profileFeatures = '/v1/profiles/{subject}/features';
   static const profilePreferences = '/v1/profiles/{subject}/preferences';
   static const visitorTokens = '/v1/visitor-tokens';
+  static const profileChanges = '/v1/profiles/changes';
+  static const profileChangesStream = '/v1/profiles/changes/stream';
 }
