@@ -45,6 +45,18 @@ is granted and personalization is on. Delivery is at least once; event ids are U
 
 The core (`package:bivrotha/bivrotha_core.dart`) has no Flutter imports; supply any `Storage` implementation.
 
+## Identity, remote config, profile and preferences
+
+| Call | Edge route | Notes |
+|---|---|---|
+| `alias(previousId)`, `group(id, traits)` | `POST /v1/batch` | later events carry `$group_id` |
+| `refreshConfig()`, `config` | `GET /v1/sdk-config` | `enabled: false` is the kill switch: the queue is purged, nothing is tracked |
+| `profile(include:, keys:, explain:)` | `GET /v1/profiles/{subject}` | null without personalization consent |
+| `getPreferences()`, `setPreferences(values)`, `clearPreferences()` | `/v1/profiles/{subject}/preferences` | analytics consent is enough |
+| `maxAccountsPerDevice` (default 3) | | shared devices: an account past the cap gets a fresh anonymous id |
+
+The iOS build bundles the App Store privacy manifest (`ios/Resources/PrivacyInfo.xcprivacy`).
+
 ## Compatibility and support
 
 - Feature support across every SDK: [SDK support matrix](SUPPORT-MATRIX.md). Every mobile SDK passes the same conformance suite (`mobile-conformance.json`: consent gating, batching, retries, UUIDv7 ids, purposes); every server SDK passes `conformance.json`.
