@@ -24,7 +24,7 @@ class MemoryStorage implements Storage {
   Future<void> removeItem(String k) async => m.remove(k);
 }
 
-const sdkVersion = '0.2.0';
+const sdkVersion = '0.3.0';
 const _qkey = 'bvr_q';
 const _akey = 'bvr_aid';
 const _pkey = 'bvr_pz';
