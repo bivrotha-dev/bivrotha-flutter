@@ -62,14 +62,14 @@ void main() {
   test('features and recommend', () async {
     final e = FakeEdge()
       ..routes['/features'] =
-          '{"features":[{"key":"interest.shoes","value":0.7},{"key":"interest.bags"},{"key":"ltv","value":3}]}'
+          '{"features":[{"key":"affinity:commerce.footwear","value":0.7},{"key":"affinity:commerce.bags"},{"key":"ltv","value":3}]}'
       ..routes['/v1/recommend'] = '{"items":[{"itemId":"b","score":2},{"itemId":"a"}]}';
     final c = make(e);
     await c.setConsent(ConsentStatus.granted);
     await c.setPersonalization(true);
     await c.identify('acct 1');
-    expect(await c.features(['interest.*']), {'interest.shoes': 0.7, 'interest.bags': 0.0});
-    expect(e.reads.last.url.toString().replaceAll('%2A', '*'), 'https://e/v1/profiles/acct%201/features?k=pk&purpose=personalization&keys=interest.*');
+    expect(await c.features(['affinity:*']), {'affinity:commerce.footwear': 0.7, 'affinity:commerce.bags': 0.0});
+    expect(e.reads.last.url.toString().replaceAll('%2A', '*'), 'https://e/v1/profiles/acct%201/features?k=pk&purpose=personalization&keys=affinity%3A*');
     final recs = await c.recommend(['a', 'b'], limit: 2);
     expect(recs.map((r) => r.id), ['b', 'a']);
     expect(recs.map((r) => r.score), [2.0, 0.0]);

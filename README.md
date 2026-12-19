@@ -21,7 +21,7 @@ Events are built without a `purposes` field and the edge rejects them with `400 
 ```dart
 import 'package:bivrotha/bivrotha.dart';
 
-final bvr = Bivrotha(propertyKey: 'pk_...', storage: await FileStorage.appSupport());
+final bvr = Bivrotha(propertyKey: 'bvp_...', storage: await FileStorage.appSupport());
 BivrothaLifecycle(bvr); // app_opened, app_backgrounded (+ flush)
 // MaterialApp(navigatorObservers: [BivrothaScreenObserver(bvr)]) for screen_view on named routes
 
@@ -33,7 +33,7 @@ await bvr.openUri(uri);                      // deep link: utm_* attribution onl
 await bvr.setPushToken(fcmToken);
 
 final v = await bvr.variant('checkout_v2', fallback: 'control');
-final interests = await bvr.features(['interest.*']);
+final interests = await bvr.features(['affinity:*', 'intent']);
 final ranked = await bvr.recommend(['l_1', 'l_2'], limit: 2);
 // The one recommend body (docs/recommendations.md). Non-personal until personalization is on.
 final recs = await bvr.recommendations(const RecommendRequest(slot: 'home'));
