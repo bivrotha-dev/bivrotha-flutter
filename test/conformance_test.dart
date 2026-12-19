@@ -123,4 +123,26 @@ void main() {
     expect(ev!['provenance']['sdk'], 'bivrotha-flutter');
     expect(jsonDecode(storage.m['bvr_q']!), isEmpty);
   });
+
+  test('the body decides whether a failed batch is kept (DX-81)', () async {
+    for (final (code, body, kept) in [
+      (500, '{"error":"internal","retryable":false}', false),
+      (400, '{"error":"x","retryable":true}', true),
+      (503, '', true),
+      (400, '', false),
+    ]) {
+      final storage = MemoryStorage();
+      final c = Bivrotha(
+        propertyKey: 'pk',
+        storage: storage,
+        endpoint: 'https://e/',
+        locale: 'en',
+        client: MockClient((req) async => http.Response(body, code)),
+      );
+      await c.setConsent(ConsentStatus.granted);
+      await c.identify('u1');
+      await c.flush();
+      expect((jsonDecode(storage.m['bvr_q']!) as List).isNotEmpty, kept, reason: '$code $body');
+    }
+  });
 }
