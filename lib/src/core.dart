@@ -1,3 +1,4 @@
+import 'dart:async' show FutureOr;
 import 'dart:convert';
 import 'dart:developer' as developer;
 import 'dart:io' show Platform;
@@ -143,7 +144,7 @@ String? validTraceparent(Object? v) {
 const _mergedKeys = ['context', 'subject', 'provenance'];
 const _wholeKeys = ['purposes', 'consentRef'];
 
-bool _same(Object? a, Object? b) => jsonEncode(a) == jsonEncode(b);
+bool _wireSame(Object? a, Object? b) => jsonEncode(a) == jsonEncode(b);
 
 /// The body of one POST /v1/batch (EV-20): `defaults` holds the fields identical across the whole
 /// batch (a single event hoists nothing; `context`, `subject` and `provenance` are merged one level
@@ -156,7 +157,7 @@ Map<String, dynamic> toWireBatch(List<Map<String, dynamic>> batch, String sentAt
   if (events.length >= 2) {
     for (final key in _wholeKeys) {
       final first = events.first[key];
-      if (first != null && events.every((e) => _same(e[key], first))) {
+      if (first != null && events.every((e) => _wireSame(e[key], first))) {
         defaults[key] = first;
         for (final e in events) {
           e.remove(key);
@@ -170,7 +171,7 @@ Map<String, dynamic> toWireBatch(List<Map<String, dynamic>> batch, String sentAt
       for (final sub in first.keys) {
         final everywhere = events.every((e) {
           final part = e[key] as Map;
-          return part.containsKey(sub) && _same(part[sub], first[sub]);
+          return part.containsKey(sub) && _wireSame(part[sub], first[sub]);
         });
         if (everywhere) shared[sub as String] = first[sub];
       }
@@ -515,6 +516,7 @@ class Bivrotha {
     this.sessionId,
     this.sessionTimeoutMs = 30 * 60000,
     this.host = const HostInfo(),
+    this.visitorTokenProvider,
   })  : endpoint = endpoint.replaceAll(RegExp(r'/$'), ''),
         _client = _AppClient(client ?? http.Client(), appId),
         _now = now ?? (() => DateTime.now().millisecondsSinceEpoch) {
@@ -557,6 +559,10 @@ class Bivrotha {
   final int maxAccountsPerDevice;
   final http.Client _client;
   final int Function() _now;
+
+  /// Write proof (EV-23): returns the visitor token your backend minted for this anonymous id, or null.
+  final FutureOr<String?> Function(String anonymousId)? visitorTokenProvider;
+  String? _providedToken;
 
   ConsentStatus _status = ConsentStatus.unknown;
   bool _personalization = false;
@@ -809,6 +815,47 @@ class Bivrotha {
     return _postJson(Routes.lookalikeScore, {'seed': seed, ...options});
   }
 
+  /// App-to-web handoff: [forUrl] with a handoff token (`_bvh`) added, for a link the app opens in the
+  /// browser. Returns [forUrl] unchanged without analytics consent, when the edge refuses (the host is not
+  /// a property with handoff on) or does not answer, so a link always works.
+  Future<String> handoffToken(String forUrl) async {
+    final u = Uri.tryParse(forUrl);
+    if (_status != ConsentStatus.granted ||
+        u == null ||
+        !(u.scheme == 'https' || u.scheme == 'http') ||
+        u.host.isEmpty) {
+      return forUrl;
+    }
+    try {
+      final j = await _postJson(Routes.handoffIssue, {'subject': subjectId, 'audience': u.origin});
+      final token = j['token'];
+      if (token is! String) return forUrl;
+      return u.replace(queryParameters: {...u.queryParameters, '_bvh': token}).toString();
+    } catch (_) {
+      return forUrl;
+    }
+  }
+
+  /// Redeems the token of a link that opened the app: `networkId`, `sameOrg`, and `sourcePropertyId` and
+  /// `subject` when `sameOrg`. Null when the link carries none, there is no consent, or the edge refuses.
+  Future<Map<String, Object>?> redeemHandoff(String url) async {
+    final token = Uri.tryParse(url)?.queryParameters['_bvh'];
+    if (token == null || _status != ConsentStatus.granted) return null;
+    try {
+      final j = await _postJson(Routes.handoffRedeem, {'token': token, 'subject': subjectId});
+      final nid = j['network_id'];
+      if (nid is! String) return null;
+      return {
+        'networkId': nid,
+        'sameOrg': j['same_org'] == true,
+        if (j['source_property_id'] is String) 'sourcePropertyId': j['source_property_id'] as String,
+        if (j['subject'] is String) 'subject': j['subject'] as String,
+      };
+    } catch (_) {
+      return null;
+    }
+  }
+
   Future<Map<String, dynamic>> _postJson(String route, Map<String, Object?> fields) async {
     final res = await _client.post(
       Uri.parse('$endpoint$route?k=${Uri.encodeQueryComponent(propertyKey)}'),
@@ -1010,7 +1057,8 @@ class Bivrotha {
         final c = res.statusCode;
         final ok = c >= 200 && c < 300;
         // The body's own answer (retryable) decides; an older edge sends none, then the status does.
-        final permanent = c >= 400 && !_retryable(c, res.body);
+        // a refusal of the write proof keeps the events for the next flush (EV-23)
+        final permanent = c >= 400 && !_retryable(c, res.body) && !_visitorRefused(res);
         if (!ok && !permanent) return;
         await _serial(() async => _save((await _load()).skip(batch.length).toList()));
       }
@@ -1034,12 +1082,40 @@ class Bivrotha {
       q.length > maxQueue ? q.sublist(q.length - maxQueue) : q;
 
   // sentAt is the clock now, as the batch leaves: never when an event was queued (EV-20).
-  Future<http.Response> _post(List<Map<String, dynamic>> events) => _client.post(
+  Future<http.Response> _post(List<Map<String, dynamic>> events) async {
+    final body = jsonEncode(toWireBatch(
+        events, DateTime.fromMillisecondsSinceEpoch(_now(), isUtc: true).toIso8601String()));
+    Future<http.Response> send(bool renew) async {
+      final token = visitorTokenProvider == null ? null : await _providerToken(renew);
+      return _client.post(
         Uri.parse('$endpoint${Routes.batch}?k=${Uri.encodeQueryComponent(propertyKey)}'),
-        headers: {'content-type': 'application/json'},
-        body: jsonEncode(toWireBatch(
-            events, DateTime.fromMillisecondsSinceEpoch(_now(), isUtc: true).toIso8601String())),
+        headers: {'content-type': 'application/json', if (token != null) 'X-Bivrotha-Visitor': token},
+        body: body,
       );
+    }
+
+    final first = await send(false);
+    // Write proof (EV-23): on visitor_token_required / _invalid ask for a new token, send the batch once more.
+    return _visitorRefused(first) ? send(true) : first;
+  }
+
+  /// The cached provider token until it expires (`v1.<expiry epoch seconds>.<sig>`), else a new one.
+  Future<String?> _providerToken(bool renew) async {
+    final cached = _providedToken;
+    final exp = cached == null ? 0 : (double.tryParse(cached.split('.').elementAtOrNull(1) ?? '') ?? 0);
+    if (!renew && cached != null && exp * 1000 > _now()) return cached;
+    return _providedToken = await visitorTokenProvider!(_anon);
+  }
+
+  bool _visitorRefused(http.Response r) {
+    if (visitorTokenProvider == null || (r.statusCode != 401 && r.statusCode != 403)) return false;
+    try {
+      final e = (jsonDecode(r.body) as Map)['error'];
+      return e == 'visitor_token_required' || e == 'visitor_token_invalid';
+    } catch (_) {
+      return false;
+    }
+  }
 
   Future<List<Map<String, dynamic>>> _load() async {
     try {
