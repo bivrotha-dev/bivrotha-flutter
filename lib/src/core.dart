@@ -713,13 +713,25 @@ class Bivrotha {
         }
         final c = res.statusCode;
         final ok = c >= 200 && c < 300;
-        final permanent = c >= 400 && c < 500 && c != 408 && c != 429;
+        // The body's own answer (retryable) decides; an older edge sends none, then the status does.
+        final permanent = c >= 400 && !_retryable(c, res.body);
         if (!ok && !permanent) return;
         await _serial(() async => _save((await _load()).skip(batch.length).toList()));
       }
     } finally {
       _sending = false;
     }
+  }
+
+  /// Whether a failed batch can succeed later: the body's `retryable`, else 408, 429 and 5xx.
+  bool _retryable(int status, String body) {
+    try {
+      final r = (jsonDecode(body) as Map)['retryable'];
+      if (r is bool) return r;
+    } catch (_) {
+      // not JSON (a proxy's page): the status decides
+    }
+    return status == 408 || status == 429 || status >= 500;
   }
 
   List<Map<String, dynamic>> _tail(List<Map<String, dynamic>> q) =>
