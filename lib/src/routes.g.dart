@@ -42,6 +42,7 @@ class Routes {
   static const whoami = '/v1/whoami';
   static const profileContacts = '/v1/profiles/{subject}/contacts';
   static const profileContact = '/v1/profiles/{subject}/contacts/{id}';
+  static const importStatus = '/v1/import/status';
   static const consentChange = '/v1/consent/changes/{changeId}';
   static const handoffIssue = '/v1/handoff/issue';
   static const handoffRedeem = '/v1/handoff/redeem';
