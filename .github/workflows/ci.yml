@@ -1,0 +1,40 @@
+name: ci
+on:
+  push: { branches: [main], tags: ["v*"] }
+  pull_request:
+permissions: { contents: read }
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with: { channel: stable, cache: true }
+      - run: flutter pub get
+      - run: flutter analyze
+      - run: flutter test
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: test
+    runs-on: ubuntu-latest
+    permissions: { contents: write, id-token: write, attestations: write }
+    steps:
+      - uses: actions/checkout@v4
+      - name: tag matches pubspec.yaml version
+        run: 'grep -q "^version: ${GITHUB_REF_NAME#v}$" pubspec.yaml'
+      - run: git archive --format=tar.gz --prefix="bivrotha-flutter-$GITHUB_REF_NAME/" -o "bivrotha-flutter-$GITHUB_REF_NAME.tar.gz" HEAD
+      - uses: actions/attest-build-provenance@v2
+        with: { subject-path: "*.tar.gz" }
+      - run: gh release create "$GITHUB_REF_NAME" *.tar.gz --generate-notes
+        env: { GH_TOKEN: "${{ github.token }}" }
+  publish:
+    if: startsWith(github.ref, 'refs/tags/v') && vars.PUBLISH_PUB == 'true'
+    needs: release
+    runs-on: ubuntu-latest
+    permissions: { contents: read, id-token: write }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with: { channel: stable }
+      - uses: dart-lang/setup-dart@v1 # sets up the pub.dev OIDC token
+      - run: flutter pub publish --force
