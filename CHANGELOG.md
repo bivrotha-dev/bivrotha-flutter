@@ -6,8 +6,6 @@ All notable changes to this SDK. Format: [Keep a Changelog](https://keepachangel
 
 ### Added
 
-- `recommendations(request)` is the documented name of the full-response call (`recommendWith` stays as a deprecated alias); `recommend(candidateIds)` returns `recommendations(...).items`.
-- `Recommendations` carries `variant` and `personalized`.
 - `eventIdFrom(namespace, parts)`: deterministic event ids, a UUIDv5 every SDK derives the same way, so a fact reported twice is one event (EV-18).
 - Batch-level defaults (EV-20): `toWireBatch(batch, sentAt)`. The fields every event of a flush shares (`purposes`, and the shared keys of `subject`, `context`, `provenance`) are sent once in `defaults`, with one `sentAt` stamped when the batch is sent, never when it was queued. The on-disk queue keeps the long form, so queues written by an older version still send.
 - W3C trace context (DX-107): the `traceparent` option (a function, called once per event) and `trackWith(name, attrs:, traceparent:)`. A valid value is sent as the event's top-level `traceparent`; `validTraceparent(value)` is the check, and an invalid or throwing one sends none.
@@ -19,7 +17,13 @@ All notable changes to this SDK. Format: [Keep a Changelog](https://keepachangel
 
 - A secret key (`bvk_`) or management token (`bvpat_`) passed as the property key throws `BivrothaException` with code `secret_key_in_client`; a key that does not start with `bvp_` logs one warning, `propertyKey should start with bvp_`. The key is never printed. Docs and examples spell the keys `bvp_...` (public), `bvk_...` (secret) and `bvpat_...` (management).
 - Feature-key examples use `features(["affinity:*", "intent"])` and a result like `{ "affinity:commerce.fashion": 0.7, intent: 2 }` instead of `interest.*`, which the edge never served. Glob rule: `*` matches any run of characters, including `/`, `.` and `:`.
+
 ## [0.4.1] - 2026-12-19
+
+### Added
+
+- `recommendations(request)` is the documented name of the full-response call (`recommendWith` stays as a deprecated alias); `recommend(candidateIds)` returns `recommendations(...).items`.
+- `Recommendations` carries `variant` and `personalized`.
 
 ## [0.4.0] - 2026-12-18
 
