@@ -43,6 +43,11 @@ class FileStorage implements Storage {
 class BivrothaLifecycle with WidgetsBindingObserver {
   BivrothaLifecycle(this.client) {
     WidgetsBinding.instance.addObserver(this);
+    final views = WidgetsBinding.instance.platformDispatcher.views;
+    if (views.isNotEmpty) {
+      final v = views.first, r = v.devicePixelRatio;
+      client.setScreenMetrics((v.physicalSize.width / r).round(), (v.physicalSize.height / r).round(), r);
+    }
     client.track('app_opened', {'cold': true});
   }
   final Bivrotha client;

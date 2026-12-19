@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:developer' as developer;
+import 'dart:io' show Platform;
 import 'dart:math';
 
 import 'package:http/http.dart' as http;
@@ -43,6 +44,217 @@ String uuidv7([int? now]) {
   b[8] = (b[8] & 0x3f) | 0x80;
   final h = b.map((x) => x.toRadixString(16).padLeft(2, '0')).join();
   return '${h.substring(0, 8)}-${h.substring(8, 12)}-${h.substring(12, 16)}-${h.substring(16, 20)}-${h.substring(20)}';
+}
+
+String _uuidText(List<int> b) {
+  final h = b.map((x) => x.toRadixString(16).padLeft(2, '0')).join();
+  return '${h.substring(0, 8)}-${h.substring(8, 12)}-${h.substring(12, 16)}-${h.substring(16, 20)}-${h.substring(20)}';
+}
+
+// Plain SHA-1, so event ids are synchronous and need no crypto dependency. Every step is masked
+// to 32 bits, so it is exact on the web too.
+List<int> _sha1(List<int> data) {
+  const m = 0xffffffff;
+  int rotl(int x, int k) => ((x << k) | (x >> (32 - k))) & m;
+  final bits = data.length * 8;
+  final p = <int>[...data, 0x80];
+  while (p.length % 64 != 56) {
+    p.add(0);
+  }
+  p.addAll([0, 0, 0, 0]); // messages stay under 512 MB
+  for (var i = 3; i >= 0; i--) {
+    p.add((bits >> (i * 8)) & 0xff);
+  }
+  var h0 = 0x67452301, h1 = 0xefcdab89, h2 = 0x98badcfe, h3 = 0x10325476, h4 = 0xc3d2e1f0;
+  final w = List<int>.filled(80, 0);
+  for (var off = 0; off < p.length; off += 64) {
+    for (var t = 0; t < 16; t++) {
+      w[t] = ((p[off + t * 4] << 24) | (p[off + t * 4 + 1] << 16) | (p[off + t * 4 + 2] << 8) | p[off + t * 4 + 3]) & m;
+    }
+    for (var t = 16; t < 80; t++) {
+      w[t] = rotl(w[t - 3] ^ w[t - 8] ^ w[t - 14] ^ w[t - 16], 1);
+    }
+    var a = h0, b = h1, c = h2, d = h3, e = h4;
+    for (var t = 0; t < 80; t++) {
+      final int f, k;
+      if (t < 20) {
+        f = (b & c) | (~b & m & d);
+        k = 0x5a827999;
+      } else if (t < 40) {
+        f = b ^ c ^ d;
+        k = 0x6ed9eba1;
+      } else if (t < 60) {
+        f = (b & c) | (b & d) | (c & d);
+        k = 0x8f1bbcdc;
+      } else {
+        f = b ^ c ^ d;
+        k = 0xca62c1d6;
+      }
+      final next = (rotl(a, 5) + f + e + k + w[t]) & m;
+      e = d;
+      d = c;
+      c = rotl(b, 30);
+      b = a;
+      a = next;
+    }
+    h0 = (h0 + a) & m;
+    h1 = (h1 + b) & m;
+    h2 = (h2 + c) & m;
+    h3 = (h3 + d) & m;
+    h4 = (h4 + e) & m;
+  }
+  return [
+    for (final x in [h0, h1, h2, h3, h4]) ...[x >> 24, (x >> 16) & 0xff, (x >> 8) & 0xff, x & 0xff],
+  ];
+}
+
+// RFC 4122 name-based UUID, version 5: SHA-1 of the namespace bytes followed by the name.
+List<int> _uuid5(List<int> namespace, String name) {
+  final id = _sha1([...namespace, ...utf8.encode(name)]).sublist(0, 16);
+  id[6] = (id[6] & 0x0f) | 0x50;
+  id[8] = (id[8] & 0x3f) | 0x80;
+  return id;
+}
+
+const _dnsNamespace = [0x6b, 0xa7, 0xb8, 0x10, 0x9d, 0xad, 0x11, 0xd1, 0x80, 0xb4, 0x00, 0xc0, 0x4f, 0xd4, 0x30, 0xc8];
+
+/// A deterministic event id (EV-18): a UUIDv5 whose namespace is UUIDv5(DNS namespace, [namespace])
+/// and whose name is [parts] joined with U+001F, as UTF-8. Use the ids of the fact itself as the
+/// parts (`eventIdFrom('orders', ['shop-1', 'o-1'])`), so every system that reports the fact, in
+/// every SDK, derives the same id and the edge accepts the first send and answers `duplicate` to the
+/// rest. Parts must not contain U+001F.
+String eventIdFrom(String namespace, List<String> parts) {
+  if (namespace.isEmpty) throw ArgumentError.value(namespace, 'namespace', 'must be a non-empty string');
+  return _uuidText(_uuid5(_uuid5(_dnsNamespace, namespace), parts.join('\x1f')));
+}
+
+final _traceparentRe = RegExp(r'^[0-9a-f]{2}-([0-9a-f]{32})-([0-9a-f]{16})-[0-9a-f]{2}$');
+
+/// The traceparent when it is valid W3C trace context (DX-107: lowercase hex, version not ff, trace
+/// and parent id not all zero), else null. The edge drops an invalid one, so the SDK never sends it.
+String? validTraceparent(Object? v) {
+  if (v is! String) return null;
+  final m = _traceparentRe.firstMatch(v);
+  if (m == null || v.startsWith('ff-')) return null;
+  if (!RegExp('[1-9a-f]').hasMatch(m.group(1)!) || !RegExp('[1-9a-f]').hasMatch(m.group(2)!)) return null;
+  return v;
+}
+
+const _mergedKeys = ['context', 'subject', 'provenance'];
+const _wholeKeys = ['purposes', 'consentRef'];
+
+bool _same(Object? a, Object? b) => jsonEncode(a) == jsonEncode(b);
+
+/// The body of one POST /v1/batch (EV-20): `defaults` holds the fields identical across the whole
+/// batch (a single event hoists nothing; `context`, `subject` and `provenance` are merged one level
+/// deep) plus one `sentAt`, the client clock when the batch is sent, never when an event was queued;
+/// `events` drop the hoisted fields. The edge fills each event's gaps from `defaults`, so the batch
+/// means the same as the long form, which the on-disk queue keeps.
+Map<String, dynamic> toWireBatch(List<Map<String, dynamic>> batch, String sentAt) {
+  final events = [for (final e in batch) <String, dynamic>{...e}];
+  final defaults = <String, dynamic>{'sentAt': sentAt};
+  if (events.length >= 2) {
+    for (final key in _wholeKeys) {
+      final first = events.first[key];
+      if (first != null && events.every((e) => _same(e[key], first))) {
+        defaults[key] = first;
+        for (final e in events) {
+          e.remove(key);
+        }
+      }
+    }
+    for (final key in _mergedKeys) {
+      final first = events.first[key];
+      if (first is! Map || !events.every((e) => e[key] is Map)) continue;
+      final shared = <String, dynamic>{};
+      for (final sub in first.keys) {
+        final everywhere = events.every((e) {
+          final part = e[key] as Map;
+          return part.containsKey(sub) && _same(part[sub], first[sub]);
+        });
+        if (everywhere) shared[sub as String] = first[sub];
+      }
+      if (shared.isEmpty) continue;
+      defaults[key] = shared;
+      for (final e in events) {
+        final rest = <String, dynamic>{...(e[key] as Map).cast<String, dynamic>()}..removeWhere((k, _) => shared.containsKey(k));
+        if (rest.isEmpty) {
+          e.remove(key);
+        } else {
+          e[key] = rest;
+        }
+      }
+    }
+  }
+  return {'events': events, 'defaults': defaults};
+}
+
+/// What the app knows about itself and the device, sent as the typed context (EV-21): `context.app`,
+/// `os` and `device`, and the `surface` (ios, android, desktop or other). The operating system comes
+/// from `dart:io` when [os] is null; the rest only when you give it, for example from
+/// `package_info_plus` and `device_info_plus`. Never an identifier.
+class HostInfo {
+  const HostInfo({
+    this.os,
+    this.osVersion,
+    this.deviceModel,
+    this.deviceManufacturer,
+    this.isTablet = false,
+    this.appName,
+    this.appVersion,
+    this.appBuild,
+    this.appNamespace,
+    this.installSource,
+  });
+
+  /// ios, android, macos, windows or linux; null reads `Platform.operatingSystem`.
+  final String? os;
+  final String? osVersion;
+  final String? deviceModel;
+  final String? deviceManufacturer;
+  final bool isTablet;
+  final String? appName;
+  final String? appVersion;
+  final String? appBuild;
+
+  /// The bundle id or package name.
+  final String? appNamespace;
+
+  /// Where the app was installed from, for example `app_store`, `play_store` or `testflight`.
+  final String? installSource;
+}
+
+String? _platformOs() {
+  try {
+    return Platform.operatingSystem;
+  } catch (_) {
+    return null; // the web has no dart:io platform
+  }
+}
+
+/// `context.surface`, `app`, `os` and `device` from [h]; the wire names are the proto Context's.
+Map<String, Object?> _hostContext(HostInfo h) {
+  final os = h.os ?? _platformOs();
+  if (os == null) return {};
+  final mobile = os == 'ios' || os == 'android';
+  final app = {
+    if (h.appName != null) 'name': h.appName,
+    if (h.appVersion != null) 'version': h.appVersion,
+    if (h.appBuild != null) 'build': h.appBuild,
+    if (h.appNamespace != null) 'namespace': h.appNamespace,
+    if (h.installSource != null) 'installSource': h.installSource,
+  };
+  const names = {'ios': 'iOS', 'android': 'Android', 'macos': 'macOS', 'windows': 'Windows', 'linux': 'Linux'};
+  return {
+    'surface': mobile ? os : (names.containsKey(os) ? 'desktop' : 'other'),
+    if (app.isNotEmpty) 'app': app,
+    'os': {'name': names[os] ?? os, if (h.osVersion != null) 'version': h.osVersion},
+    'device': {
+      if (h.deviceModel != null) 'model': h.deviceModel,
+      if (h.deviceManufacturer != null) 'manufacturer': h.deviceManufacturer,
+      'type': mobile ? (h.isTablet ? 'tablet' : 'mobile') : 'desktop',
+    },
+  };
 }
 
 /// FNV-1a 64 over salt, flag and subject (each followed by 0xff), top 53 bits as [0, 1).
@@ -299,6 +511,10 @@ class Bivrotha {
     http.Client? client,
     int Function()? now,
     String? appId,
+    this.traceparent,
+    this.sessionId,
+    this.sessionTimeoutMs = 30 * 60000,
+    this.host = const HostInfo(),
   })  : endpoint = endpoint.replaceAll(RegExp(r'/$'), ''),
         _client = _AppClient(client ?? http.Client(), appId),
         _now = now ?? (() => DateTime.now().millisecondsSinceEpoch) {
@@ -317,6 +533,23 @@ class Bivrotha {
   final int batchSize;
   final int maxQueue;
   final String? locale;
+
+  /// Returns the W3C `traceparent` (`00-<trace id>-<parent id>-<flags>`) for the event being tracked,
+  /// for example from your tracer's active span, or null for none (DX-107). Called once per event;
+  /// an invalid value, or one that throws, is not sent. [trackWith] takes one per event instead.
+  final String? Function()? traceparent;
+
+  /// Hands in the host app's own session id; the SDK then makes none, rolls none and sends it as
+  /// `context.sessionId` (EV-22).
+  final String Function()? sessionId;
+
+  /// Inactivity after which events get a new `context.sessionId`. The property's
+  /// `sessionTimeoutSeconds` in GET /v1/sdk-config wins, so the app rolls ids on the rule the engine
+  /// counts sessions by.
+  final int sessionTimeoutMs;
+
+  /// The app, OS and device, sent as the typed context (EV-21).
+  final HostInfo host;
 
   /// Shared-device protection (ID-4): at most this many accounts are linked to one anonymous id;
   /// an account beyond the cap gets a fresh anonymous id first. 0 = no cap. A remote
@@ -340,6 +573,11 @@ class Bivrotha {
   Map<String, String> get _visitorHeaders =>
       _visitorToken == null ? const {} : {'X-Bivrotha-Visitor': _visitorToken!};
   String? _screen;
+  String _sid = '';
+  int _sidAt = 0;
+  Map<String, String>? _landing;
+  String? _network;
+  Map<String, Object?>? _metrics;
   bool _sending = false;
   Future<void> _chain = Future.value();
   Future<Map<String, Flag>>? _flags;
@@ -383,6 +621,8 @@ class Bivrotha {
       _mem = [];
       _personalization = false;
       _flags = null;
+      _sid = '';
+      _landing = null;
       await storage.removeItem(_qkey);
       await storage.removeItem(_akey);
       await storage.removeItem(_pkey);
@@ -414,12 +654,43 @@ class Bivrotha {
     return track('screen_view', {...attrs, 'screen': name, if (from != null) 'from': from});
   }
 
+  /// The connection type events carry as `context.network.type`: wifi, cellular, ethernet, offline
+  /// or other; null for not known (the Flutter layer has no connectivity probe, feed it from
+  /// `connectivity_plus`).
+  void setNetworkType(String? type) =>
+      _network = const {'wifi', 'cellular', 'ethernet', 'offline'}.contains(type) ? type : (type == null ? null : 'other');
+
+  /// The screen size, sent as `context.screen` (width and height in logical pixels, density = pixel ratio).
+  void setScreenMetrics(int width, int height, double density) =>
+      _metrics = {'width': width, 'height': height, 'density': density};
+
+  /// The campaign of a deep link or install referrer (the `utm_*` of [attributionFromUri]), sent as
+  /// `context.campaign` until the session rolls. A later link replaces it.
+  void setCampaign(Map<String, Object?> attrs) {
+    final c = <String, String>{};
+    for (final (to, from) in const [
+      ('source', 'utm_source'),
+      ('medium', 'utm_medium'),
+      ('name', 'utm_campaign'),
+      ('term', 'utm_term'),
+      ('content', 'utm_content'),
+    ]) {
+      final v = attrs[from];
+      if (v is String && v.isNotEmpty) c[to] = v.length > 128 ? v.substring(0, 128) : v;
+    }
+    if (c.isNotEmpty) _landing = c;
+  }
+
   /// Records the device push token (FCM or APNs) so journeys can reach this install; sent only after consent.
   Future<void> setPushToken(String token, {String provider = 'fcm'}) =>
       track(r'$push_token', {'provider': provider, 'token': token});
 
   /// Tracks deep_link_opened with utm_* attribution; the rest of the query is never sent.
-  Future<void> openUri(Uri uri) => track('deep_link_opened', attributionFromUri(uri));
+  Future<void> openUri(Uri uri) {
+    final a = attributionFromUri(uri);
+    setCampaign(a);
+    return track('deep_link_opened', a);
+  }
 
   bool get _canPersonalize => _status == ConsentStatus.granted && _personalization;
 
@@ -564,10 +835,14 @@ class Bivrotha {
     return recs.items;
   }
 
-  Future<void> track(String name, [Map<String, Object?> attrs = const {}]) async {
+  Future<void> track(String name, [Map<String, Object?> attrs = const {}]) => trackWith(name, attrs: attrs);
+
+  /// [track] with per-event options: [traceparent] is the W3C trace context of this event (it wins
+  /// over the client's `traceparent` function; an invalid one is not sent).
+  Future<void> trackWith(String name, {Map<String, Object?> attrs = const {}, String? traceparent}) async {
     if (_status == ConsentStatus.denied) return;
     if (_cfg['enabled'] == false) return; // remote kill switch: not even held
-    final e = _make(name, attrs);
+    final e = _make(name, attrs, traceparent);
     if (_status == ConsentStatus.unknown) {
       _mem = _tail([..._mem, e]);
       return;
@@ -708,6 +983,8 @@ class Bivrotha {
     _accountId = null;
     _groupId = null;
     _anon = uuidv7();
+    _sid = '';
+    _landing = null;
     _mem = [];
     _flags = null;
     _exposed.clear();
@@ -756,10 +1033,12 @@ class Bivrotha {
   List<Map<String, dynamic>> _tail(List<Map<String, dynamic>> q) =>
       q.length > maxQueue ? q.sublist(q.length - maxQueue) : q;
 
+  // sentAt is the clock now, as the batch leaves: never when an event was queued (EV-20).
   Future<http.Response> _post(List<Map<String, dynamic>> events) => _client.post(
         Uri.parse('$endpoint${Routes.batch}?k=${Uri.encodeQueryComponent(propertyKey)}'),
         headers: {'content-type': 'application/json'},
-        body: jsonEncode({'events': events}),
+        body: jsonEncode(toWireBatch(
+            events, DateTime.fromMillisecondsSinceEpoch(_now(), isUtc: true).toIso8601String())),
       );
 
   Future<List<Map<String, dynamic>>> _load() async {
@@ -773,8 +1052,48 @@ class Bivrotha {
 
   Future<void> _save(List<Map<String, dynamic>> q) => storage.setItem(_qkey, jsonEncode(q));
 
-  Map<String, dynamic> _make(String eventName, Map<String, Object?> attributes) {
+  /// The session id events carry: the host app's own when `sessionId` is given, else a new one after
+  /// the property's timeout (sdk-config `sessionTimeoutSeconds`) or [sessionTimeoutMs] without an event.
+  /// Held in memory: an app restart starts a session (shortcut: not persisted across restarts).
+  String _touchSession(int now) {
+    final own = sessionId;
+    if (own != null) return own();
+    final secs = (_cfg['sessionTimeoutSeconds'] as num?)?.toInt() ?? 0;
+    final timeout = secs > 0 ? secs * 1000 : sessionTimeoutMs;
+    if (_sid.isEmpty || now - _sidAt > timeout) {
+      _sid = uuidv7(now);
+      _landing = null;
+    }
+    _sidAt = now;
+    return _sid;
+  }
+
+  /// The typed context (EV-21, EV-22): the proto Context's wire names, nothing the edge would reject.
+  Map<String, Object?> _context(String eventName, int now) {
+    final c = <String, Object?>{if (locale != null) 'locale': locale, ..._hostContext(host)};
+    if (_network != null) c['network'] = {'type': _network};
+    if (eventName != 'consent.revoke') {
+      // the revoke notice carries no profile data: no session, screen or campaign
+      c['sessionId'] = _touchSession(now);
+      final screen = {...?_metrics, if (_screen != null) 'name': _screen};
+      if (screen.isNotEmpty) c['screen'] = screen;
+      if (_landing != null) c['campaign'] = _landing;
+    }
+    return c;
+  }
+
+  String? _eventTraceparent(String? perEvent) {
+    if (perEvent != null) return validTraceparent(perEvent);
+    try {
+      return validTraceparent(traceparent?.call());
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Map<String, dynamic> _make(String eventName, Map<String, Object?> attributes, [String? perEventTraceparent]) {
     final now = _now();
+    final tp = _eventTraceparent(perEventTraceparent);
     return {
       'eventId': uuidv7(now),
       'eventName': eventName,
@@ -784,12 +1103,13 @@ class Bivrotha {
       // the edge rejects events without a purpose; events only leave after analytics consent
       'purposes': ['PURPOSE_ANALYTICS'],
       // context is a closed proto message on the edge: unknown keys reject the whole event
-      'context': {if (locale != null) 'locale': locale},
+      'context': _context(eventName, now),
       'attributes': _groupId != null && eventName != 'consent.revoke' &&
               !attributes.containsKey(r'$group_id')
           ? {...attributes, r'$group_id': _groupId}
           : attributes,
       'provenance': {'sdk': 'bivrotha-flutter', 'sdkVersion': sdkVersion},
+      if (tp != null) 'traceparent': tp,
     };
   }
 }
