@@ -30,7 +30,16 @@ class Routes {
   static const bulkImport = '/v1/import';
   static const segmentMembership = '/v1/segments/{segment}/membership/{subject}';
   static const consent = '/v1/consent/{subject}';
+  static const status = '/v1/status';
   static const eventFates = '/v1/events/fates';
   static const profileContacts = '/v1/profiles/{subject}/contacts';
   static const profileContact = '/v1/profiles/{subject}/contacts/{id}';
 }
+
+/// Regional edge base URLs, by `region` option value.
+const Map<String, String> regions = {
+  'us': 'https://edge.bivrotha.com',
+  'eu': 'https://edge-eu.bivrotha.com',
+  'uk': 'https://edge-uk.bivrotha.com',
+  'apac': 'https://edge-apac.bivrotha.com',
+};
