@@ -36,11 +36,15 @@ class Routes {
   static const status = '/v1/status';
   static const eventFates = '/v1/events/fates';
   static const rules = '/v1/rules';
+  static const limits = '/v1/limits';
   static const aliasBatch = '/v1/alias/batch';
+  static const predictionScoresLookup = '/v1/predictions/scores/lookup';
   static const whoami = '/v1/whoami';
   static const profileContacts = '/v1/profiles/{subject}/contacts';
   static const profileContact = '/v1/profiles/{subject}/contacts/{id}';
   static const consentChange = '/v1/consent/changes/{changeId}';
+  static const handoffIssue = '/v1/handoff/issue';
+  static const handoffRedeem = '/v1/handoff/redeem';
 }
 
 /// Regional edge base URLs, by `region` option value.
