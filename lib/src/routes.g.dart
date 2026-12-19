@@ -32,6 +32,9 @@ class Routes {
   static const consent = '/v1/consent/{subject}';
   static const status = '/v1/status';
   static const eventFates = '/v1/events/fates';
+  static const whoami = '/v1/whoami';
+  static const profileWearers = '/v1/profiles/{subject}/wearers';
+  static const profileWearer = '/v1/profiles/{subject}/wearers/{wearer}';
   static const profileContacts = '/v1/profiles/{subject}/contacts';
   static const profileContact = '/v1/profiles/{subject}/contacts/{id}';
 }
