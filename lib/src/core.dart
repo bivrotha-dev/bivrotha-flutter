@@ -257,10 +257,13 @@ Map<String, Object?> attributionFromUri(Uri u) {
 }
 
 class BivrothaException implements Exception {
-  BivrothaException(this.status);
+  BivrothaException(this.status, [this.code]);
   final int status;
+
+  /// The edge's error code when it sent one, e.g. 403 `server_only` (a public key named a known user).
+  final String? code;
   @override
-  String toString() => 'BivrothaException: status $status';
+  String toString() => 'BivrothaException: status $status${code == null ? '' : ' $code'}';
 }
 
 /// Consent starts unknown: events wait in memory only, nothing touches disk or network.
@@ -302,7 +305,7 @@ class Bivrotha {
   String? _visitorToken;
 
   /// Sets the visitor token (PRO-6) your server minted for this app's anonymous id with
-  /// POST /v1/visitor-tokens. It is sent as X-Bivrotha-Visitor on profile, preference and feature
+  /// POST /v1/visitor-tokens. It is sent as X-Bivrotha-Visitor on profile, preference, feature, lookalike
   /// calls; the edge refuses those calls from a public key without one. Null clears it.
   void setVisitorToken(String? token) => _visitorToken = token;
 
@@ -506,10 +509,17 @@ class Bivrotha {
   Future<Map<String, dynamic>> _postJson(String route, Map<String, Object?> fields) async {
     final res = await _client.post(
       Uri.parse('$endpoint$route?k=${Uri.encodeQueryComponent(propertyKey)}'),
-      headers: {'content-type': 'application/json'},
+      headers: {..._visitorHeaders, 'content-type': 'application/json'},
       body: jsonEncode({...fields}..removeWhere((_, v) => v == null)),
     );
-    if (res.statusCode < 200 || res.statusCode >= 300) throw BivrothaException(res.statusCode);
+    if (res.statusCode < 200 || res.statusCode >= 300) {
+      String? code;
+      try {
+        final e = (jsonDecode(res.body) as Map<String, dynamic>)['error'];
+        if (e is String) code = e;
+      } catch (_) {} // not JSON: status only
+      throw BivrothaException(res.statusCode, code);
+    }
     return jsonDecode(res.body) as Map<String, dynamic>;
   }
 

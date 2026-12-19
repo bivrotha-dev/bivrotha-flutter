@@ -58,6 +58,17 @@ The core (`package:bivrotha/bivrotha_core.dart`) has no Flutter imports; supply 
 
 The iOS build bundles the App Store privacy manifest (`ios/Resources/PrivacyInfo.xcprivacy`).
 
+## Lookalikes
+
+```dart
+final out = await bv.lookalike({'localHour': 21});               // anonymous, context-only
+bv.setVisitorToken(tokenFromYourServer);                          // rides in X-Bivrotha-Visitor
+final s = await bv.lookalikeScore('best_customers', {'subject': {'accountId': 'u_9'}});
+```
+
+A public key naming a known user without a valid visitor token throws `BivrothaException` with
+`status == 403` and `code == 'server_only'`.
+
 ## Compatibility and support
 
 - Feature support across every SDK: [SDK support matrix](SUPPORT-MATRIX.md). Every SDK runs the one shared conformance file (`sdk/conformance.json`, `testdata/conformance.json` in this repo): consent gating, batching, retries, UUIDv7 ids, purposes.
