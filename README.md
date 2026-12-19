@@ -36,8 +36,10 @@ final v = await bvr.variant('checkout_v2', fallback: 'control');
 final interests = await bvr.features(['interest.*']);
 final ranked = await bvr.recommend(['l_1', 'l_2'], limit: 2);
 // The one recommend body (docs/recommendations.md). Non-personal until personalization is on.
-final recs = await bvr.recommendWith(const RecommendRequest(slot: 'home'));
-// recs.recId goes on recommendation_shown / clicked; items carry id, score, reasonCode, fields
+final recs = await bvr.recommendations(const RecommendRequest(slot: 'home'));
+// recs.recId goes on recommendation_shown / clicked; recs.strategy, variant, fallback, personalized
+// and removed describe the answer; items carry id, score, reasonCode, fields. recommend(ids) returns
+// recommendations(...).items only.
 ```
 
 Personalization calls fail closed (fallback / empty) with no network call unless analytics consent

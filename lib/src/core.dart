@@ -479,9 +479,9 @@ class Bivrotha {
   /// The one recommend body (docs/recommendations.md). Without consent nothing is sent and the
   /// result is empty; with consent but no personalization the subject is left out, so the edge
   /// answers non-personally (trending, then popular).
-  Future<Recommendations> recommendWith(RecommendRequest q) async {
+  Future<Recommendations> recommendations(RecommendRequest q) async {
     if (_status != ConsentStatus.granted) {
-      return const Recommendations(fallback: 'no_consent', items: []);
+      return const Recommendations(fallback: 'no_consent', personalized: false, items: []);
     }
     final res = await _client.post(
       Uri.parse('$endpoint${Routes.recommend}?k=${Uri.encodeQueryComponent(propertyKey)}'),
@@ -491,6 +491,10 @@ class Bivrotha {
     if (res.statusCode < 200 || res.statusCode >= 300) throw BivrothaException(res.statusCode);
     return Recommendations.fromJson(jsonDecode(res.body) as Map<String, dynamic>);
   }
+
+  /// The old name of [recommendations].
+  @Deprecated('Use recommendations(q).')
+  Future<Recommendations> recommendWith(RecommendRequest q) => recommendations(q);
 
   /// What users like this one went on to do (POST /v1/lookalike, docs/lookalikes.md): aggregates
   /// over at least 50 similar past users, never ids. [context] is the first request and session
@@ -524,9 +528,12 @@ class Bivrotha {
   }
 
   /// Re-ranks candidate item ids for this user (`candidateIds` mode); empty without personalization.
+  /// Returns `recommendations(...).items`: use [recommendations] for `recId`, `strategy`, `variant`,
+  /// `fallback`, `personalized` and `removed`.
   Future<List<RecItem>> recommend(List<String> candidateIds, {int limit = 6}) async {
     if (!_canPersonalize) return [];
-    return (await recommendWith(RecommendRequest(candidateIds: candidateIds, limit: limit))).items;
+    final recs = await recommendations(RecommendRequest(candidateIds: candidateIds, limit: limit));
+    return recs.items;
   }
 
   Future<void> track(String name, [Map<String, Object?> attrs = const {}]) async {
@@ -821,9 +828,18 @@ class RecItem {
 /// The recommend response. Send [recId] with recommendation_shown / clicked / converted.
 class Recommendations {
   const Recommendations(
-      {this.recId, this.strategy, this.fallback, required this.items, this.removed = const []});
+      {this.recId,
+      this.strategy,
+      this.variant,
+      this.fallback,
+      this.personalized,
+      required this.items,
+      this.removed = const []});
 
-  final String? recId, strategy, fallback;
+  final String? recId, strategy, variant, fallback;
+
+  /// False when the list was built without the person's profile (no consent, or no signal).
+  final bool? personalized;
   final List<RecItem> items;
 
   /// Re-rank mode: candidates you sent that were left out, as {id, reason}.
@@ -832,7 +848,9 @@ class Recommendations {
   factory Recommendations.fromJson(Map<String, dynamic> j) => Recommendations(
         recId: j['recId'] as String?,
         strategy: j['strategy'] as String?,
+        variant: j['variant'] as String?,
         fallback: j['fallback'] as String?,
+        personalized: j['personalized'] as bool?,
         items: [
           for (final i in (j['items'] as List? ?? const []).cast<Map<String, dynamic>>())
             if (i['id'] != null || i['itemId'] != null) RecItem.fromJson(i),

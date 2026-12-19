@@ -67,7 +67,7 @@ void main() {
       final bv = Bivrotha(propertyKey: 'pk', storage: MemoryStorage(), endpoint: 'https://e', client: client);
       await bv.setConsent(ConsentStatus.granted);
       final body = (c['call'] as Map<String, dynamic>)['body'] as Map<String, dynamic>;
-      final out = await bv.recommendWith(RecommendRequest(
+      final out = await bv.recommendations(RecommendRequest(
         catalog: body['catalog'] as String?,
         candidates: (body['candidates'] as List).cast<Map<String, Object?>>(),
         limit: body['limit'] as int?,
@@ -78,6 +78,10 @@ void main() {
       }
       final result = c['result'] as Map<String, dynamic>;
       expect(out.recId, result['recId']);
+      expect(out.strategy, result['strategy']);
+      expect(out.variant, result['variant']);
+      expect(out.fallback, result['fallback']);
+      expect(out.personalized, result['personalized']);
       expect([for (final r in out.removed) {'id': r.id, 'reason': r.reason}], result['removed']);
     });
   }

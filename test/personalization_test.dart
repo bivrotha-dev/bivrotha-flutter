@@ -79,15 +79,33 @@ void main() {
     expect(body.containsKey('subjectId'), isFalse);
   });
 
-  test('recommendWith sends the one body, non-personal without personalization', () async {
+  test('recommendations carries the whole response; recommendWith is the deprecated alias', () async {
+    final e = FakeEdge()
+      ..routes['/v1/recommend'] = '{"recId":"r1","strategy":"trending","variant":"b","fallback":"no_consent",'
+          '"personalized":false,"items":[{"id":"x","score":3}],"removed":[{"id":"z","reason":"seen"}]}';
+    final c = make(e);
+    await c.setConsent(ConsentStatus.granted);
+    final out = await c.recommendations(const RecommendRequest(slot: 'home'));
+    expect(out.recId, 'r1');
+    expect(out.strategy, 'trending');
+    expect(out.variant, 'b');
+    expect(out.fallback, 'no_consent');
+    expect(out.personalized, isFalse);
+    expect(out.items.single.id, 'x');
+    expect(out.removed.single.id, 'z');
+    // ignore: deprecated_member_use_from_same_package
+    expect((await c.recommendWith(const RecommendRequest(slot: 'home'))).recId, 'r1');
+  });
+
+  test('recommendations sends the one body, non-personal without personalization', () async {
     final e = FakeEdge()
       ..routes['/v1/recommend'] = '{"recId":"r1","strategy":"trending","items":[{"id":"x","score":3,'
           '"reason":{"code":"trending","text":"Trending now"},"title":"Shoe"}]}';
     final c = make(e);
-    expect((await c.recommendWith(const RecommendRequest(slot: 'home'))).items, isEmpty);
+    expect((await c.recommendations(const RecommendRequest(slot: 'home'))).items, isEmpty);
     expect(e.reads, isEmpty); // no consent: nothing sent
     await c.setConsent(ConsentStatus.granted);
-    final out = await c.recommendWith(const RecommendRequest(
+    final out = await c.recommendations(const RecommendRequest(
         catalog: 'shop', strategy: 'similar', itemId: 'sku-1', filters: {'inStock': true}, limit: 4));
     expect(out.recId, 'r1');
     expect(out.items.single.reasonCode, 'trending');
