@@ -31,6 +31,8 @@ class Routes {
   static const segmentMembership = '/v1/segments/{segment}/membership/{subject}';
   static const consent = '/v1/consent/{subject}';
   static const visitorTokensRevoke = '/v1/visitor-tokens/revoke';
+  static const appChallenge = '/v1/app-tokens/challenge';
+  static const appTokens = '/v1/app-tokens';
   static const status = '/v1/status';
   static const eventFates = '/v1/events/fates';
   static const rules = '/v1/rules';
