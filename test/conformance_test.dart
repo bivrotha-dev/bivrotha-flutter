@@ -102,6 +102,40 @@ void main() {
     });
   }
 
+  // The app id header (EV-70): sdk/conformance.json "appId" section; a case naming `sdks` without flutter is skipped.
+  final appCases = ((jsonDecode((File('testdata/conformance.json').existsSync()
+              ? File('testdata/conformance.json')
+              : File('../conformance.json'))
+          .readAsStringSync()) as Map<String, dynamic>)['appId']['cases'] as List)
+      .cast<Map<String, dynamic>>();
+  for (final c in appCases.where((c) => c['sdks'] == null || (c['sdks'] as List).contains('flutter'))) {
+    test('app id: ${c['name']}', () async {
+      final headers = <String?>[];
+      final edge = MockClient((req) async {
+        headers.add(req.headers['X-Bivrotha-App']);
+        return http.Response('{}', 200);
+      });
+      final client = Bivrotha(propertyKey: 'pk', storage: MemoryStorage(), client: edge, appId: c['appId'] as String?);
+      for (final s in (c['steps'] as List).cast<Map<String, dynamic>>()) {
+        switch (s['do']) {
+          case 'track':
+            await client.track(s['name'] as String);
+          case 'flush':
+            await client.flush();
+          case 'consent':
+            await client.setConsent(ConsentStatus.values.byName(s['state'] as String));
+          default:
+            fail('unknown step ${s['do']}');
+        }
+      }
+      expect(headers, isNotEmpty);
+      final want = (c['expect'] as Map<String, dynamic>)['header'];
+      for (final h in headers) {
+        expect(h, want);
+      }
+    });
+  }
+
   test('wire shape and 4xx drop', () async {
     final storage = MemoryStorage();
     Map<String, dynamic>? ev;

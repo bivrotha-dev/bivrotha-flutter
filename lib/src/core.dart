@@ -267,6 +267,24 @@ class BivrothaException implements Exception {
   String toString() => 'BivrothaException: status $status${code == null ? '' : ' $code'}';
 }
 
+/// Puts the app id (the app's bundle id or package name) on every request in `X-Bivrotha-App`
+/// (EV-70), so a public source that lists app ids accepts the app. Pass `appId` to [Bivrotha].
+class _AppClient extends http.BaseClient {
+  _AppClient(this._inner, this._appId);
+  final http.Client _inner;
+  final String? _appId;
+
+  @override
+  Future<http.StreamedResponse> send(http.BaseRequest request) {
+    final id = _appId;
+    if (id != null && id.isNotEmpty) request.headers['X-Bivrotha-App'] = id;
+    return _inner.send(request);
+  }
+
+  @override
+  void close() => _inner.close();
+}
+
 /// Consent starts unknown: events wait in memory only, nothing touches disk or network.
 /// denied drops events; granted persists the queue to storage and sends batches.
 class Bivrotha {
@@ -280,8 +298,9 @@ class Bivrotha {
     this.maxAccountsPerDevice = 3,
     http.Client? client,
     int Function()? now,
+    String? appId,
   })  : endpoint = endpoint.replaceAll(RegExp(r'/$'), ''),
-        _client = client ?? http.Client(),
+        _client = _AppClient(client ?? http.Client(), appId),
         _now = now ?? (() => DateTime.now().millisecondsSinceEpoch) {
     // Credential kind by prefix (DX-11): never print the key.
     if (propertyKey.startsWith('bvk_') || propertyKey.startsWith('bvpat_')) {

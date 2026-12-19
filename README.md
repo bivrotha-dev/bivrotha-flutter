@@ -49,14 +49,15 @@ The core (`package:bivrotha/bivrotha_core.dart`) has no Flutter imports; supply 
 
 ## Identity, remote config, profile and preferences
 
-| Call                                                               | Edge route                               | Notes                                                                        |
-| ------------------------------------------------------------------ | ---------------------------------------- | ---------------------------------------------------------------------------- |
-| `alias(previousId)`, `group(id, traits)`                           | `POST /v1/batch`                         | later events carry `$group_id`                                               |
-| `refreshConfig()`, `config`                                        | `GET /v1/sdk-config`                     | `enabled: false` is the kill switch: the queue is purged, nothing is tracked |
-| `profile(include:, keys:, explain:)`                               | `GET /v1/profiles/{subject}`             | null without personalization consent                                         |
-| `getPreferences()`, `setPreferences(values)`, `clearPreferences()` | `/v1/profiles/{subject}/preferences`     | analytics consent is enough                                                  |
-| `messages(limit:)`, `markRead(ids)`                                | `/v1/profiles/{subject}/messages[/read]` | in-app journey messages; analytics consent is enough                         |
-| `maxAccountsPerDevice` (default 3)                                 |                                          | shared devices: an account past the cap gets a fresh anonymous id            |
+| Call                                                               | Edge route                               | Notes                                                                                         |
+| ------------------------------------------------------------------ | ---------------------------------------- | --------------------------------------------------------------------------------------------- |
+| `alias(previousId)`, `group(id, traits)`                           | `POST /v1/batch`                         | later events carry `$group_id`                                                                |
+| `refreshConfig()`, `config`                                        | `GET /v1/sdk-config`                     | `enabled: false` is the kill switch: the queue is purged, nothing is tracked                  |
+| `profile(include:, keys:, explain:)`                               | `GET /v1/profiles/{subject}`             | null without personalization consent                                                          |
+| `getPreferences()`, `setPreferences(values)`, `clearPreferences()` | `/v1/profiles/{subject}/preferences`     | analytics consent is enough                                                                   |
+| `messages(limit:)`, `markRead(ids)`                                | `/v1/profiles/{subject}/messages[/read]` | in-app journey messages; analytics consent is enough                                          |
+| `maxAccountsPerDevice` (default 3)                                 |                                          | shared devices: an account past the cap gets a fresh anonymous id                             |
+| `appId` (bundle id or package name)                                |                                          | sent as `X-Bivrotha-App` on every request; a public source that lists app ids accepts the app |
 
 The iOS build bundles the App Store privacy manifest (`ios/Resources/PrivacyInfo.xcprivacy`).
 
