@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:developer' as developer;
 import 'dart:math';
 
 import 'package:http/http.dart' as http;
@@ -233,7 +234,7 @@ FlagDecision evaluateWith(Flag f,
   return (variant: d.variant, exposure: d.exposure);
 }
 
-/// 'interest.*' style glob: '*' matches any run of characters.
+/// 'affinity:*' style glob: '*' matches any run of characters.
 bool globMatch(String pattern, String s) =>
     RegExp('^${pattern.split('*').map(RegExp.escape).join('.*')}\$').hasMatch(s);
 
@@ -281,7 +282,15 @@ class Bivrotha {
     int Function()? now,
   })  : endpoint = endpoint.replaceAll(RegExp(r'/$'), ''),
         _client = client ?? http.Client(),
-        _now = now ?? (() => DateTime.now().millisecondsSinceEpoch);
+        _now = now ?? (() => DateTime.now().millisecondsSinceEpoch) {
+    // Credential kind by prefix (DX-11): never print the key.
+    if (propertyKey.startsWith('bvk_') || propertyKey.startsWith('bvpat_')) {
+      throw BivrothaException(0, 'secret_key_in_client'); // a secret key was passed to a client SDK: use the public bvp_ key and rotate it
+    }
+    if (!propertyKey.startsWith('bvp_')) {
+      developer.log('propertyKey should start with bvp_', name: 'bivrotha', level: 900);
+    }
+  }
 
   final String propertyKey;
   final String endpoint;
@@ -458,7 +467,7 @@ class Bivrotha {
     return {for (final j in list.cast<Map<String, dynamic>>()) j['key'] as String: Flag.fromJson(j)};
   }
 
-  /// Profile features matching any glob (e.g. 'interest.*'); empty without personalization consent.
+  /// Profile features matching any glob (e.g. 'affinity:*'); empty without personalization consent.
   Future<Map<String, double>> features(List<String> patterns) async {
     if (!_canPersonalize) return {};
     final res = await _client.get(Uri.parse('$endpoint/v1/profiles/${Uri.encodeComponent(subjectId)}/features'
