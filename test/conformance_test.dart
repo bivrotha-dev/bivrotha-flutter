@@ -48,7 +48,9 @@ void main() {
       expect(bucket(v['salt'], v['flag'], v['subject']).toStringAsFixed(12), v['value']);
     });
   }
-  for (final c in (_fixture()['cases'] as List).cast<Map<String, dynamic>>()) {
+  // a case that `requires` an ability (e.g. "timer": a fake clock) is skipped: this runner has none
+  final cases = (_fixture()['cases'] as List).cast<Map<String, dynamic>>();
+  for (final c in cases.where((c) => c['requires'] == null)) {
     test(c['name'], () async {
       final storage = MemoryStorage(); // survives "restart": shared by every client
       final sent = <List<String>>[];
