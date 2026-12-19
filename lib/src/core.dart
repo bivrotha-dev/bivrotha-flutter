@@ -135,7 +135,7 @@ bool _same(Object? a, Object? b) => a is num && b is num ? a.toDouble() == b.toD
 int? _parseMs(String? s) => s == null || s.isEmpty ? null : DateTime.tryParse(s)?.millisecondsSinceEpoch;
 
 /// One targeting condition; a missing attribute only satisfies the negative operators.
-bool matches(({String attr, String op, Object? value}) c,
+bool _matches(({String attr, String op, Object? value}) c,
     {required String subject,
     List<String> segments = const [],
     Map<String, Object?> traits = const {},
@@ -216,7 +216,7 @@ FlagDecision evaluateWith(Flag f,
   }
 
   for (final r in f.rules) {
-    final hit = r.conditions.every((c) => matches(c,
+    final hit = r.conditions.every((c) => _matches(c,
         subject: subject, segments: segments, traits: traits, environment: environment));
     if (!hit) continue;
     final v = r.variant;
@@ -439,7 +439,7 @@ class Bivrotha {
     const miss = '\u0000miss';
     final d = await decision(key, segments: segments, traits: traits, fallback: miss);
     final v = d.variant == miss ? null : d.value;
-    if (v is T) return v as T;
+    if (v is T) return v;
     // JSON numbers decode as int or double; accept either for a num fallback.
     if (v is num && fallback is double) return v.toDouble() as T;
     if (v is num && fallback is int && v == v.roundToDouble()) return v.toInt() as T;
