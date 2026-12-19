@@ -4,6 +4,8 @@ All notable changes to this SDK. Format: [Keep a Changelog](https://keepachangel
 
 ## [Unreleased]
 
+## [0.4.1] - 2026-12-19
+
 ### Added
 
 - `recommendations(request)` is the documented name of the full-response call (`recommendWith` stays as a deprecated alias); `recommend(candidateIds)` returns `recommendations(...).items`.
