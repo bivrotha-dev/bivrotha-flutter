@@ -38,6 +38,7 @@ class Routes {
   static const whoami = '/v1/whoami';
   static const profileContacts = '/v1/profiles/{subject}/contacts';
   static const profileContact = '/v1/profiles/{subject}/contacts/{id}';
+  static const consentChange = '/v1/consent/changes/{changeId}';
 }
 
 /// Regional edge base URLs, by `region` option value.
