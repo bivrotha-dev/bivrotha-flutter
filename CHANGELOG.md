@@ -4,6 +4,15 @@ All notable changes to this SDK. Format: [Keep a Changelog](https://keepachangel
 
 ## [Unreleased]
 
+### Added
+
+- `eventIdFrom(namespace, parts)`: deterministic event ids, a UUIDv5 every SDK derives the same way, so a fact reported twice is one event (EV-18).
+- Batch-level defaults (EV-20): `toWireBatch(batch, sentAt)`. The fields every event of a flush shares (`purposes`, and the shared keys of `subject`, `context`, `provenance`) are sent once in `defaults`, with one `sentAt` stamped when the batch is sent, never when it was queued. The on-disk queue keeps the long form, so queues written by an older version still send.
+- W3C trace context (DX-107): the `traceparent` option (a function, called once per event) and `trackWith(name, attrs:, traceparent:)`. A valid value is sent as the event's top-level `traceparent`; `validTraceparent(value)` is the check, and an invalid or throwing one sends none.
+- Typed app context (EV-21): events carry `context.surface`, `app`, `os` and `device` from `dart:io` and the new `host: HostInfo(...)` option (app name, version, build, namespace, `installSource`, device model, OS version), plus `context.screen` (`setScreenMetrics`, set by `BivrothaLifecycle`), `context.network` (`setNetworkType`) and `context.campaign` (`setCampaign`, set by `openUri`). No identifiers.
+- Session id (EV-22): `context.sessionId` on every event, one id for a burst of events, rolled after `sessionTimeoutMs` (default 30 minutes) of inactivity or the property's `sessionTimeoutSeconds` from `GET /v1/sdk-config`, which wins. `sessionId: () => id` hands in the host app's own.
+- `appId` option on `Bivrotha`. Every request to the edge carries it as `X-Bivrotha-App`, so a public source that lists app ids accepts the app (EV-70). Pass the bundle id or package name (for example from `package_info_plus`).
+
 ### Changed
 
 - A secret key (`bvk_`) or management token (`bvpat_`) passed as the property key throws `BivrothaException` with code `secret_key_in_client`; a key that does not start with `bvp_` logs one warning, `propertyKey should start with bvp_`. The key is never printed. Docs and examples spell the keys `bvp_...` (public), `bvk_...` (secret) and `bvpat_...` (management).
