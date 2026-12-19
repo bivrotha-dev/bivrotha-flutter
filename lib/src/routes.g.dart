@@ -31,4 +31,6 @@ class Routes {
   static const segmentMembership = '/v1/segments/{segment}/membership/{subject}';
   static const consent = '/v1/consent/{subject}';
   static const eventFates = '/v1/events/fates';
+  static const profileContacts = '/v1/profiles/{subject}/contacts';
+  static const profileContact = '/v1/profiles/{subject}/contacts/{id}';
 }
