@@ -7,6 +7,7 @@ All notable changes to this SDK. Format: [Keep a Changelog](https://keepachangel
 ### Added
 
 - A 429 `quota_exceeded` is never retried (OP-45): `flush()` keeps the queue, logs one warning and sends nothing until `resetsAt`. Calls that throw raise `QuotaExceededException` (a `BivrothaException`, `retryable` false) with `meter`, `scope`, `limit`, `used`, `resetsAt` and `upgradeUrl`. `rate_limited` is still retried.
+- `RecItem.reasonOwner`: the followed owner behind a `followed_owner` reason (the `from_followed` strategy). `RecommendRequest.filters` and `rules` are sent as given, so the typed filters (ranges, `excludeOwners`, `createdSince`, `hasImage`) and a rule with `preference` need no new type.
 - `eventIdFrom(namespace, parts)`: deterministic event ids, a UUIDv5 every SDK derives the same way, so a fact reported twice is one event (EV-18).
 - Batch-level defaults (EV-20): `toWireBatch(batch, sentAt)`. The fields every event of a flush shares (`purposes`, and the shared keys of `subject`, `context`, `provenance`) are sent once in `defaults`, with one `sentAt` stamped when the batch is sent, never when it was queued. The on-disk queue keeps the long form, so queues written by an older version still send.
 - W3C trace context (DX-107): the `traceparent` option (a function, called once per event) and `trackWith(name, attrs:, traceparent:)`. A valid value is sent as the event's top-level `traceparent`; `validTraceparent(value)` is the check, and an invalid or throwing one sends none.

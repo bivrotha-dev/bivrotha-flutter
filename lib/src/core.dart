@@ -1307,11 +1307,12 @@ class RecommendRequest {
 }
 
 class RecItem {
-  const RecItem(this.id, this.score, {this.reasonCode, this.reasonText, this.fields = const {}});
+  const RecItem(this.id, this.score, {this.reasonCode, this.reasonText, this.reasonOwner, this.fields = const {}});
 
   final String id;
   final double score;
-  final String? reasonCode, reasonText;
+  /// [reasonOwner] is the followed owner behind a `followed_owner` reason.
+  final String? reasonCode, reasonText, reasonOwner;
 
   /// Catalog fields as returned (title, url, image, price, currency, ...).
   final Map<String, Object?> fields;
@@ -1323,6 +1324,7 @@ class RecItem {
       (j['score'] as num? ?? 0).toDouble(), // protojson omits zero doubles
       reasonCode: reason?['code'] as String?,
       reasonText: reason?['text'] as String?,
+      reasonOwner: reason?['owner'] as String?,
       fields: {
         for (final e in j.entries)
           if (!const {'id', 'itemId', 'score', 'reason'}.contains(e.key)) e.key: e.value,
