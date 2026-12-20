@@ -40,6 +40,8 @@ class Routes {
   static const aliasBatch = '/v1/alias/batch';
   static const predictionScoresLookup = '/v1/predictions/scores/lookup';
   static const whoami = '/v1/whoami';
+  static const profileWearers = '/v1/profiles/{subject}/wearers';
+  static const profileWearer = '/v1/profiles/{subject}/wearers/{wearer}';
   static const profileContacts = '/v1/profiles/{subject}/contacts';
   static const profileContact = '/v1/profiles/{subject}/contacts/{id}';
   static const consentChange = '/v1/consent/changes/{changeId}';
