@@ -480,6 +480,40 @@ class BivrothaException implements Exception {
   String toString() => 'BivrothaException: status $status${code == null ? '' : ' $code'}';
 }
 
+/// A 429 `quota_exceeded` (OP-45): the plan's quota is used up until [resetsAt]. It is never retried,
+/// even when an older server's body lacks `retryable: false`.
+class QuotaExceededException extends BivrothaException {
+  QuotaExceededException(int status, {this.meter, this.scope, this.limit, this.used, this.resetsAt, this.upgradeUrl})
+      : super(status, 'quota_exceeded');
+  final String? meter;
+
+  /// `plan` or `dev_allowance`.
+  final String? scope;
+  final int? limit;
+  final int? used;
+
+  /// RFC 3339 time the quota is back.
+  final String? resetsAt;
+  final String? upgradeUrl;
+  bool get retryable => false;
+}
+
+/// The quota error for a 429 `quota_exceeded` answer, else null.
+QuotaExceededException? _quotaOf(int status, String body) {
+  if (status != 429) return null;
+  try {
+    final m = jsonDecode(body);
+    if (m is! Map || m['error'] != 'quota_exceeded') return null;
+    String? str(String k) => m[k] is String ? m[k] as String : null;
+    int? num_(String k) => m[k] is num ? (m[k] as num).toInt() : null;
+    return QuotaExceededException(status,
+        meter: str('meter'), scope: str('scope'), limit: num_('limit'), used: num_('used'),
+        resetsAt: str('resetsAt'), upgradeUrl: str('upgradeUrl'));
+  } catch (_) {
+    return null; // not JSON
+  }
+}
+
 /// Puts the app id (the app's bundle id or package name) on every request in `X-Bivrotha-App`
 /// (EV-70), so a public source that lists app ids accepts the app. Pass `appId` to [Bivrotha].
 class _AppClient extends http.BaseClient {
@@ -559,6 +593,8 @@ class Bivrotha {
   final int maxAccountsPerDevice;
   final http.Client _client;
   final int Function() _now;
+  int _quotaUntil = 0; // the last send met quota_exceeded: nothing goes out before this (ms since epoch)
+  bool _quotaWarned = false;
 
   /// Write proof (EV-23): returns the visitor token your backend minted for this anonymous id, or null.
   final FutureOr<String?> Function(String anonymousId)? visitorTokenProvider;
@@ -890,7 +926,7 @@ class Bivrotha {
         final e = (jsonDecode(res.body) as Map<String, dynamic>)['error'];
         if (e is String) code = e;
       } catch (_) {} // not JSON: status only
-      throw BivrothaException(res.statusCode, code);
+      throw _quotaOf(res.statusCode, res.body) ?? BivrothaException(res.statusCode, code);
     }
     return jsonDecode(res.body) as Map<String, dynamic>;
   }
@@ -1063,7 +1099,7 @@ class Bivrotha {
 
   /// Sends queued batches until empty or a transient failure; at-least-once, eventId dedupes.
   Future<void> flush() async {
-    if (_status != ConsentStatus.granted || _sending) return;
+    if (_status != ConsentStatus.granted || _sending || _now() < _quotaUntil) return;
     _sending = true;
     try {
       while (true) {
@@ -1075,6 +1111,18 @@ class Bivrotha {
           res = await _post(batch);
         } catch (_) {
           return; // offline: keep on disk, retry on next flush
+        }
+        final quota = _quotaOf(res.statusCode, res.body);
+        if (quota != null) {
+          // OP-45: keep the queue, send nothing until resetsAt (one flush after it goes out)
+          final at = DateTime.tryParse(quota.resetsAt ?? '')?.millisecondsSinceEpoch;
+          if (at != null && at > _now()) _quotaUntil = at;
+          if (!_quotaWarned) {
+            _quotaWarned = true;
+            developer.log("the plan's quota is used up; events are kept and sending stops until the quota resets",
+                name: 'bivrotha', level: 900);
+          }
+          return;
         }
         final c = res.statusCode;
         final ok = c >= 200 && c < 300;

@@ -83,6 +83,10 @@ final s = await bv.lookalikeScore('best_customers', {'subject': {'accountId': 'u
 A public key naming a known user without a valid visitor token throws `BivrothaException` with
 `status == 403` and `code == 'server_only'`.
 
+A 429 `quota_exceeded` is a `QuotaExceededException` (a `BivrothaException`, never retried) with `meter`,
+`scope` (`plan` or `dev_allowance`), `limit`, `used`, `resetsAt` and `upgradeUrl`. The queue is kept and
+nothing is sent until `resetsAt`.
+
 ## Compatibility and support
 
 - Feature support across every SDK: [SDK support matrix](SUPPORT-MATRIX.md). Every SDK runs the one shared conformance file (`sdk/conformance.json`, `testdata/conformance.json` in this repo): consent gating, batching, retries, UUIDv7 ids, purposes.
