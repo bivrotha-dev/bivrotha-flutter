@@ -69,7 +69,7 @@ void main() {
       final body = (c['call'] as Map<String, dynamic>)['body'] as Map<String, dynamic>;
       final out = await bv.recommendations(RecommendRequest(
         catalog: body['catalog'] as String?,
-        candidates: (body['candidates'] as List).cast<Map<String, Object?>>(),
+        candidates: (body['candidates'] as List?)?.cast<Map<String, Object?>>(),
         limit: body['limit'] as int?,
       ));
       // subject is the SDK's own (consent-gated); the rest of the body passes through
@@ -82,7 +82,10 @@ void main() {
       expect(out.variant, result['variant']);
       expect(out.fallback, result['fallback']);
       expect(out.personalized, result['personalized']);
-      expect([for (final r in out.removed) {'id': r.id, 'reason': r.reason}], result['removed']);
+      // most cases of the section do not name `removed`; the ones that do pin it
+      if (result.containsKey('removed')) {
+        expect([for (final r in out.removed) {'id': r.id, 'reason': r.reason}], result['removed']);
+      }
     });
   }
 }

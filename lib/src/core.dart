@@ -803,7 +803,7 @@ class Bivrotha {
   /// The notification's data map in the shapes the push libraries hand over: the first map that holds `bivrotha_message_id`.
   static Map<Object?, Object?>? _pushData(Object? p) {
     final queue = <Object?>[p];
-    for (var i = 0; i < queue.length && i < 8; i++) {
+    for (var i = 0; i < queue.length && i < 64; i++) { // each map queues six slots, null or not: 8 stopped before content.data
       final m = queue[i];
       if (m is! Map) continue;
       if (m['bivrotha_message_id'] is String) return m;

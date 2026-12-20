@@ -313,7 +313,8 @@ void main() {
             os: 'android', osVersion: '15', deviceModel: 'Pixel 9', appName: 'buyer', appVersion: '3.2.0',
             appBuild: '412', appNamespace: 'com.example.buyer', installSource: 'play_store'),
         client: MockClient((req) async {
-          sent.addAll((jsonDecode(req.body)['events'] as List).cast<Map<String, dynamic>>());
+          final body = jsonDecode(req.body) as Map<String, dynamic>;
+          sent.addAll([for (final e in (body['events'] as List).cast<Map<String, dynamic>>()) _withDefaults(e, body['defaults'])]);
           return http.Response('{}', 200);
         }));
     await c.setConsent(ConsentStatus.granted);
