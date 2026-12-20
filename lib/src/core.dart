@@ -688,8 +688,30 @@ class Bivrotha {
   }
 
   /// Records the device push token (FCM or APNs) so journeys can reach this install; sent only after consent.
-  Future<void> setPushToken(String token, {String provider = 'fcm'}) =>
-      track(r'$push_token', {'provider': provider, 'token': token});
+  Future<void> setPushToken(String token, {String provider = 'fcm'}) {
+    _lastPush = (token, provider);
+    return track(r'$push_token', {'provider': provider, 'token': token});
+  }
+
+  (String, String)? _lastPush;
+
+  /// Switches the token last given to setPushToken off (false) or on (true); the token is kept. Nothing is sent before a token was registered.
+  Future<void> setPushSubscribed(bool subscribed) {
+    final last = _lastPush;
+    if (last == null) return Future.value();
+    return track(r'$push_token', {'provider': last.$2, 'token': last.$1, 'subscribed': subscribed});
+  }
+
+  /// Reports push_opened from the notification's data map (the keys Bivrotha put there). Completes false, sending nothing, for a notification Bivrotha did not send.
+  Future<bool> trackPushOpened(Map<String, Object?> data) async {
+    final id = data['bivrotha_message_id'];
+    if (id is! String) return false;
+    final a = <String, Object?>{'message_id': id};
+    if (data['journey_id'] is String) a['journey_id'] = data['journey_id'];
+    if (data['step'] is String) a['step'] = data['step'];
+    await track('push_opened', a);
+    return true;
+  }
 
   /// Tracks deep_link_opened with utm_* attribution; the rest of the query is never sent.
   Future<void> openUri(Uri uri) {
