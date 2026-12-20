@@ -1363,8 +1363,9 @@ class Bivrotha {
     final secs = (_cfg['sessionTimeoutSeconds'] as num?)?.toInt() ?? 0;
     final timeout = secs > 0 ? secs * 1000 : sessionTimeoutMs;
     if (_sid.isEmpty || now - _sidAt > timeout) {
+      // a campaign set before the first event belongs to this first session; only a roll ends one
+      if (_sid.isNotEmpty) _landing = null;
       _sid = uuidv7(now);
-      _landing = null;
     }
     _sidAt = now;
     return _sid;
