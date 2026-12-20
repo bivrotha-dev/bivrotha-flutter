@@ -28,6 +28,39 @@ Bivrotha make(FakeEdge e, [Storage? s]) => Bivrotha(
     propertyKey: 'pk', storage: s ?? MemoryStorage(), endpoint: 'https://e', batchSize: 1, client: e.client);
 
 void main() {
+  test('setSizes sends the entries and leaves unset keys out', () async {
+    final e = FakeEdge()..routes['/preferences'] = '{"values":{}}';
+    final c = make(e);
+    await c.setConsent(ConsentStatus.granted);
+    await c.setSizes(const [
+      SizeEntry(domain: 'shoes', value: '10.5', system: 'us', scale: 'mens'),
+      SizeEntry(domain: 'tops', value: 'M'),
+    ]);
+    final req = e.reads.last;
+    expect(req.method, 'PUT');
+    expect(jsonDecode(req.body), {
+      'values': {
+        'sizes': [
+          {'domain': 'shoes', 'value': '10.5', 'system': 'us', 'scale': 'mens'},
+          {'domain': 'tops', 'value': 'M'},
+        ],
+      },
+    });
+  });
+
+  test('saved searches list, save and remove', () async {
+    final e = FakeEdge()..routes['/standing-queries'] = '{"queries":[{"id":"coats"}]}';
+    final c = make(e);
+    await c.setConsent(ConsentStatus.granted);
+    expect((await c.savedSearches()).first['id'], 'coats');
+    await c.saveSearch('a b', {'query': 'wool coat'});
+    expect(e.reads.last.method, 'PUT');
+    expect(e.reads.last.url.path, endsWith('/standing-queries/a%20b'));
+    expect(jsonDecode(e.reads.last.body), {'query': 'wool coat'});
+    await c.removeSearch('a b');
+    expect(e.reads.last.method, 'DELETE');
+  });
+
   test('fails closed with no network call until both consents are given', () async {
     final e = FakeEdge()..routes['/v1/flags'] = flagJson;
     final c = make(e);

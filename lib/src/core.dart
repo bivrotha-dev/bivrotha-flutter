@@ -192,6 +192,37 @@ Map<String, dynamic> toWireBatch(List<Map<String, dynamic>> batch, String sentAt
   return {'events': events, 'defaults': defaults};
 }
 
+/// One entry of the `sizes` preference (PF-72): a size in one garment domain. At most 100 entries,
+/// none twice. [domain] is shoes (or footwear), tops, bottoms, dresses or outerwear; [value] is the
+/// size as written in its system (1 to 32 characters); [system] is us, uk, eu, fr, it, jp, au, intl,
+/// alpha, cm, in or mondopoint (without one the catalog's or org's system is assumed); [scale] is
+/// mens, womens, kids or unisex. [width] and [length] are kept, not compared.
+class SizeEntry {
+  const SizeEntry({
+    required this.domain,
+    required this.value,
+    this.system,
+    this.scale,
+    this.width,
+    this.length,
+  });
+  final String domain;
+  final String value;
+  final String? system;
+  final String? scale;
+  final String? width;
+  final String? length;
+
+  Map<String, Object?> toJson() => {
+        'domain': domain,
+        'value': value,
+        if (system != null) 'system': system,
+        if (scale != null) 'scale': scale,
+        if (width != null) 'width': width,
+        if (length != null) 'length': length,
+      };
+}
+
 /// What the app knows about itself and the device, sent as the typed context (EV-21): `context.app`,
 /// `os` and `device`, and the `surface` (ios, android, desktop or other). The operating system comes
 /// from `dart:io` when [os] is null; the rest only when you give it, for example from
@@ -1138,6 +1169,25 @@ class Bivrotha {
   Future<Map<String, dynamic>?> setPreferences(Map<String, Object?> values) =>
       _prefs('PUT', {'values': values});
 
+  /// Sets the `sizes` preference: the person's sizes per garment domain and sizing system.
+  Future<Map<String, dynamic>?> setSizes(List<SizeEntry> sizes) =>
+      setPreferences({'sizes': [for (final s in sizes) s.toJson()]});
+
+  /// The visitor's saved searches (MK-43): standing queries that alert them to new and back-in-stock
+  /// items, oldest first. Empty before consent.
+  Future<List<Map<String, dynamic>>> savedSearches() async =>
+      ((await _prefs('GET', null, 'standing-queries'))?['queries'] as List? ?? const [])
+          .cast<Map<String, dynamic>>();
+
+  /// Saves a search (creates or replaces [id]): `catalog`, `query`, `filters`, `alerts` (instant,
+  /// daily or never); a text or at least one filter.
+  Future<Map<String, dynamic>?> saveSearch(String id, Map<String, Object?> search) =>
+      _prefs('PUT', search, 'standing-queries/${Uri.encodeComponent(id)}');
+
+  /// Removes a saved search and the alerts it had not yet sent.
+  Future<Map<String, dynamic>?> removeSearch(String id) =>
+      _prefs('DELETE', null, 'standing-queries/${Uri.encodeComponent(id)}');
+
   /// Clears every stated preference.
   Future<Map<String, dynamic>?> clearPreferences() => _prefs('DELETE');
 
@@ -1167,11 +1217,11 @@ class Bivrotha {
 
   String _msgPath() => Routes.messages.replaceFirst('{subject}', Uri.encodeComponent(subjectId));
 
-  Future<Map<String, dynamic>?> _prefs(String method, [Object? body]) async {
+  Future<Map<String, dynamic>?> _prefs(String method, [Object? body, String tail = 'preferences']) async {
     if (_status != ConsentStatus.granted) return null;
     final req = http.Request(
         method,
-        Uri.parse('$endpoint/v1/profiles/${Uri.encodeComponent(subjectId)}/preferences'
+        Uri.parse('$endpoint/v1/profiles/${Uri.encodeComponent(subjectId)}/$tail'
             '?k=${Uri.encodeQueryComponent(propertyKey)}'));
     req.headers.addAll(_visitorHeaders);
     if (body != null) {
