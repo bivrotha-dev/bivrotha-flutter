@@ -61,14 +61,14 @@ The core (`package:bivrotha/bivrotha_core.dart`) has no Flutter imports; supply 
 
 ## Event ids, batches, trace context, typed context and sessions
 
-| API | What it does |
-| --- | --- |
-| `eventIdFrom('orders', ['shop-1', 'o-1'])` | A deterministic UUIDv5 event id (EV-18): the same facts give the same id in every SDK, so a fact reported twice is one event. Parts must not contain U+001F. |
-| `toWireBatch(events, sentAt)` | The body of one `POST /v1/batch` (EV-20): fields shared by every event are sent once in `defaults`, with one `sentAt` stamped when the batch is sent. The client uses it on every flush; the disk queue keeps the long form. |
-| `traceparent: () => '00-...'`, `trackWith(name, attrs:, traceparent:)` | Attach a W3C `traceparent` to an event (DX-107), from your tracer's active span. `validTraceparent(value)` returns it when valid, else null; an invalid or throwing one is not sent. |
-| `host: HostInfo(appName:, appVersion:, appBuild:, appNamespace:, installSource:, deviceModel:, osVersion:)` | Typed context (EV-21): `context.surface`, `app`, `os`, `device`. The OS comes from `dart:io`; the rest only when you give it (for example from `package_info_plus`). Never an identifier. |
-| `setScreenMetrics(w, h, density)`, `setNetworkType('wifi')`, `setCampaign(utm)` | `context.screen`, `network` and `campaign`. `BivrothaLifecycle` sets the screen size and `openUri` the campaign; feed the network type from `connectivity_plus`. |
-| `sessionTimeoutMs` (default 30 min), `sessionId: () => id` | `context.sessionId` on every event (EV-22), rolled after the timeout; `sessionTimeoutSeconds` in `GET /v1/sdk-config` wins. `sessionId` hands in your own id. The session is held in memory, so an app restart starts one. |
+| API                                                                                                         | What it does                                                                                                                                                                                                                 |
+| ----------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `eventIdFrom('orders', ['shop-1', 'o-1'])`                                                                  | A deterministic UUIDv5 event id (EV-18): the same facts give the same id in every SDK, so a fact reported twice is one event. Parts must not contain U+001F.                                                                 |
+| `toWireBatch(events, sentAt)`                                                                               | The body of one `POST /v1/batch` (EV-20): fields shared by every event are sent once in `defaults`, with one `sentAt` stamped when the batch is sent. The client uses it on every flush; the disk queue keeps the long form. |
+| `traceparent: () => '00-...'`, `trackWith(name, attrs:, traceparent:)`                                      | Attach a W3C `traceparent` to an event (DX-107), from your tracer's active span. `validTraceparent(value)` returns it when valid, else null; an invalid or throwing one is not sent.                                         |
+| `host: HostInfo(appName:, appVersion:, appBuild:, appNamespace:, installSource:, deviceModel:, osVersion:)` | Typed context (EV-21): `context.surface`, `app`, `os`, `device`. The OS comes from `dart:io`; the rest only when you give it (for example from `package_info_plus`). Never an identifier.                                    |
+| `setScreenMetrics(w, h, density)`, `setNetworkType('wifi')`, `setCampaign(utm)`                             | `context.screen`, `network` and `campaign`. `BivrothaLifecycle` sets the screen size and `openUri` the campaign; feed the network type from `connectivity_plus`.                                                             |
+| `sessionTimeoutMs` (default 30 min), `sessionId: () => id`                                                  | `context.sessionId` on every event (EV-22), rolled after the timeout; `sessionTimeoutSeconds` in `GET /v1/sdk-config` wins. `sessionId` hands in your own id. The session is held in memory, so an app restart starts one.   |
 
 The iOS build bundles the App Store privacy manifest (`ios/Resources/PrivacyInfo.xcprivacy`).
 
