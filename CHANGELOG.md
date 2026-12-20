@@ -6,6 +6,8 @@ All notable changes to this SDK. Format: [Keep a Changelog](https://keepachangel
 
 ### Added
 
+- App life-cycle events (EV-48): `autoLifecycle` option (default true). `BivrothaLifecycle(bvr)` now sends `app_installed` on the first start of an install and `app_updated {previous_version, previous_build}` when `host.appVersion` / `host.appBuild` (from `package_info_plus`) changed (`trackInstallOrUpdate()`; kept in storage once consent is granted), then the cold `app_opened` as before. `autoLifecycle: false` sends none of the life-cycle events.
+- `pushReceived(payload)` reports `push_received` and `pushOpened(payload, action:)` reports `push_opened` then `app_opened {from: push}`, with the message, campaign and journey ids read from the notification data.
 - A 429 `quota_exceeded` is never retried (OP-45): `flush()` keeps the queue, logs one warning and sends nothing until `resetsAt`. Calls that throw raise `QuotaExceededException` (a `BivrothaException`, `retryable` false) with `meter`, `scope`, `limit`, `used`, `resetsAt` and `upgradeUrl`. `rate_limited` is still retried.
 - `RecItem.reasonOwner`: the followed owner behind a `followed_owner` reason (the `from_followed` strategy). `RecommendRequest.filters` and `rules` are sent as given, so the typed filters (ranges, `excludeOwners`, `createdSince`, `hasImage`) and a rule with `preference` need no new type.
 - `eventIdFrom(namespace, parts)`: deterministic event ids, a UUIDv5 every SDK derives the same way, so a fact reported twice is one event (EV-18).

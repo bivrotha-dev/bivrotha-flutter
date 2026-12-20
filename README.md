@@ -22,7 +22,10 @@ Events are built without a `purposes` field and the edge rejects them with `400 
 import 'package:bivrotha/bivrotha.dart';
 
 final bvr = Bivrotha(propertyKey: 'bvp_...', storage: await FileStorage.appSupport());
-BivrothaLifecycle(bvr); // app_opened, app_backgrounded (+ flush)
+BivrothaLifecycle(bvr); // app_installed / app_updated (host.appVersion, appBuild), app_opened, app_backgrounded (+ flush)
+                        // Bivrotha(autoLifecycle: false) turns all of them off
+await bvr.pushReceived(message.data);              // push_received
+await bvr.pushOpened(message.data, action: null);  // push_opened, then app_opened {from: push}
 // MaterialApp(navigatorObservers: [BivrothaScreenObserver(bvr)]) for screen_view on named routes
 
 await bvr.track('app.open');                 // held in memory until consent is known

@@ -38,8 +38,9 @@ class FileStorage implements Storage {
   }
 }
 
-/// App lifecycle events: `app_opened` (cold on creation, then on each resume),
-/// `app_backgrounded` plus a flush when the app is paused or detached.
+/// App lifecycle events: `app_installed` / `app_updated` (from `host.appVersion` and `appBuild`), `app_opened`
+/// (cold on creation, then on each resume), `app_backgrounded` plus a flush when the app is paused or
+/// detached. With `autoLifecycle: false` on the client only the screen size is set and no event is sent.
 class BivrothaLifecycle with WidgetsBindingObserver {
   BivrothaLifecycle(this.client) {
     WidgetsBinding.instance.addObserver(this);
@@ -48,13 +49,16 @@ class BivrothaLifecycle with WidgetsBindingObserver {
       final v = views.first, r = v.devicePixelRatio;
       client.setScreenMetrics((v.physicalSize.width / r).round(), (v.physicalSize.height / r).round(), r);
     }
-    client.track('app_opened', {'cold': true});
+    if (client.autoLifecycle) {
+      client.trackInstallOrUpdate().then((_) => client.track('app_opened', {'cold': true}));
+    }
   }
   final Bivrotha client;
   bool _foreground = true;
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState s) {
+    if (!client.autoLifecycle) return;
     if (s == AppLifecycleState.resumed && !_foreground) {
       _foreground = true;
       client.track('app_opened', {'cold': false});

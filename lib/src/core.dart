@@ -32,6 +32,8 @@ const _qkey = 'bvr_q';
 const _akey = 'bvr_aid';
 const _pkey = 'bvr_pz';
 const _ackey = 'bvr_acc';
+const _vkey = 'bvr_app_ver';
+const _bkey = 'bvr_app_build';
 final _rng = Random.secure();
 
 String uuidv7([int? now]) {
@@ -551,6 +553,7 @@ class Bivrotha {
     this.sessionTimeoutMs = 30 * 60000,
     this.host = const HostInfo(),
     this.visitorTokenProvider,
+    this.autoLifecycle = true,
   })  : endpoint = endpoint.replaceAll(RegExp(r'/$'), ''),
         _client = _AppClient(client ?? http.Client(), appId),
         _now = now ?? (() => DateTime.now().millisecondsSinceEpoch) {
@@ -584,8 +587,14 @@ class Bivrotha {
   /// counts sessions by.
   final int sessionTimeoutMs;
 
-  /// The app, OS and device, sent as the typed context (EV-21).
+  /// The app, OS and device, sent as the typed context (EV-21). Fill `appVersion` and `appBuild`
+  /// from `package_info_plus`: [trackInstallOrUpdate] compares them with the last start.
   final HostInfo host;
+
+  /// App life-cycle events the SDK sends itself (EV-48): with `BivrothaLifecycle(bvr)` on a Flutter
+  /// app, `app_installed` / `app_updated`, the cold `app_opened`, a warm one on each resume and
+  /// `app_backgrounded`. False leaves them to your own `track` calls.
+  final bool autoLifecycle;
 
   /// Shared-device protection (ID-4): at most this many accounts are linked to one anonymous id;
   /// an account beyond the cap gets a fresh anonymous id first. 0 = no cap. A remote
@@ -655,6 +664,7 @@ class Bivrotha {
         await storage.setItem(_akey, _anon);
       }
       if (await storage.getItem(_pkey) == '1') _personalization = true;
+      await _storeVersion();
       final pending = _mem;
       _mem = [];
       await _serial(() async => _save([...await _load(), ...pending]));
@@ -669,6 +679,9 @@ class Bivrotha {
       await storage.removeItem(_akey);
       await storage.removeItem(_pkey);
       await storage.removeItem(_ackey);
+      await storage.removeItem(_vkey);
+      await storage.removeItem(_bkey);
+      _pendingVersion = null;
       // revoke notice carries no profile data and is never stored
       try {
         await _post([_make('consent.revoke', {})]);
@@ -747,6 +760,79 @@ class Bivrotha {
     if (data['step'] is String) a['step'] = data['step'];
     await track('push_opened', a);
     return true;
+  }
+
+  /// The notification's data map in the shapes the push libraries hand over: the first map that holds `bivrotha_message_id`.
+  static Map<Object?, Object?>? _pushData(Object? p) {
+    final queue = <Object?>[p];
+    for (var i = 0; i < queue.length && i < 8; i++) {
+      final m = queue[i];
+      if (m is! Map) continue;
+      if (m['bivrotha_message_id'] is String) return m;
+      for (final k in const ['data', 'userInfo', 'response', 'notification', 'request', 'content']) {
+        queue.add(m[k]);
+      }
+    }
+    return null;
+  }
+
+  static Map<String, Object?> _pushAttrs(Map<Object?, Object?> d) => {
+        'message_id': d['bivrotha_message_id'],
+        for (final k in const ['campaign_id', 'journey_id'])
+          if (d[k] is String && (d[k] as String).isNotEmpty) k: d[k],
+      };
+
+  /// Reports that a notification reached the device: push_received with the message, campaign and
+  /// journey ids Bivrotha put in its data (channel: push). Pass the message's data map (or a map holding
+  /// it). Completes false, sending nothing, for a notification Bivrotha did not send.
+  Future<bool> pushReceived(Object? payload) async {
+    final d = _pushData(payload);
+    if (d == null) return false;
+    await track('push_received', {..._pushAttrs(d), 'channel': 'push'});
+    return true;
+  }
+
+  /// Reports that the person opened the app from a notification: push_opened with the message,
+  /// campaign and journey ids (and [action] when one of its buttons was pressed), then app_opened
+  /// with from: push. Completes false, sending nothing, for a notification Bivrotha did not send.
+  Future<bool> pushOpened(Object? payload, {String? action}) async {
+    final d = _pushData(payload);
+    if (d == null) return false;
+    await track('push_opened', {..._pushAttrs(d), if (action != null && action.isNotEmpty) 'action': action});
+    await track('app_opened', {'from': 'push'});
+    return true;
+  }
+
+  (String, String)? _pendingVersion;
+
+  /// First start of this install -> app_installed; a different version or build than the last start
+  /// -> app_updated {previous_version, previous_build}. [version] and [build] default to
+  /// `host.appVersion` and `host.appBuild`; they are kept in [storage] once consent is granted (until
+  /// then in memory). Says nothing when the app has no version.
+  Future<void> trackInstallOrUpdate({String? version, String? build}) async {
+    final ver = version ?? host.appVersion ?? '';
+    final bld = build ?? host.appBuild ?? '';
+    if (ver.isEmpty && bld.isEmpty) return;
+    final lastV = await storage.getItem(_vkey);
+    final lastB = await storage.getItem(_bkey);
+    if (lastV == null && lastB == null) {
+      await track('app_installed');
+    } else if ((lastV ?? '') != ver || (lastB ?? '') != bld) {
+      await track('app_updated', {
+        if (lastV != null && lastV.isNotEmpty) 'previous_version': lastV,
+        if (lastB != null && lastB.isNotEmpty) 'previous_build': lastB,
+      });
+    }
+    _pendingVersion = (ver, bld);
+    await _storeVersion();
+  }
+
+  Future<void> _storeVersion() async {
+    final p = _pendingVersion;
+    if (p == null || _status != ConsentStatus.granted) return;
+    _pendingVersion = null;
+    await storage.setItem(_vkey, p.$1);
+    await storage.setItem(_bkey, p.$2);
   }
 
   /// Tracks deep_link_opened with utm_* attribution; the rest of the query is never sent.
