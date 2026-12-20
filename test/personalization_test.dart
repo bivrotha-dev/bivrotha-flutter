@@ -84,6 +84,31 @@ void main() {
     expect(e.events.where((x) => x['eventName'] == r'$exposure'), hasLength(1));
   });
 
+  test('a raised epoch sends the exposure again, the same epoch does not (AJ-83)', () async {
+    String doc(int epoch) =>
+        '{"flags":[{"key":"checkout","enabled":true,"default_variant":"control","variants":[{"key":"treatment","weight":1}],"epoch":$epoch}]}';
+    final e = FakeEdge()..routes['/v1/flags'] = doc(0);
+    final c = make(e);
+    await c.setConsent(ConsentStatus.granted);
+    await c.setPersonalization(true);
+    int exposures() => e.events.where((x) => x['eventName'] == r'$exposure').length;
+    for (var i = 0; i < 2; i++) {
+      await c.variant('checkout');
+    }
+    expect(exposures(), 1);
+    e.routes['/v1/flags'] = doc(1);
+    c.refreshFlags();
+    for (var i = 0; i < 2; i++) {
+      await c.variant('checkout');
+    }
+    expect(exposures(), 2);
+    c.refreshFlags();
+    for (var i = 0; i < 2; i++) {
+      await c.variant('checkout');
+    }
+    expect(exposures(), 2);
+  });
+
   test('flag read failure returns the fallback', () async {
     final e = FakeEdge()..readStatus = 500;
     final c = make(e);

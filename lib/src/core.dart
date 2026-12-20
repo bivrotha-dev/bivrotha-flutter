@@ -320,6 +320,7 @@ class Flag {
     this.environments = const [],
     this.startAt,
     this.endAt,
+    this.epoch = 0,
   });
 
   factory Flag.fromJson(Map<String, dynamic> j) => Flag(
@@ -347,6 +348,7 @@ class Flag {
         environments: (j['environments'] as List? ?? const []).cast<String>(),
         startAt: j['start_at'] as String?,
         endAt: j['end_at'] as String?,
+        epoch: (j['epoch'] as num?)?.toInt() ?? 0,
       );
 
   final String key;
@@ -362,6 +364,9 @@ class Flag {
   final List<String> environments;
   final String? startAt;
   final String? endAt;
+
+  /// AJ-83: raised each time an experiment on the flag starts or resumes; part of the exposure memory's key.
+  final int epoch;
 }
 
 /// All conditions must match (`attr`: audience, environment, subject or trait.<name>); then
@@ -900,7 +905,7 @@ class Bivrotha {
         traits: traits,
         environment: _flagEnv,
         now: DateTime.now().millisecondsSinceEpoch);
-    if (d.exposure && _exposed.add('$key\u0000${d.variant}\u0000$subject')) {
+    if (d.exposure && _exposed.add('$key\u0000${d.variant}\u0000$subject\u0000${f.epoch}')) {
       await track(r'$exposure', {'flag': key, 'variant': d.variant});
     }
     return d;
