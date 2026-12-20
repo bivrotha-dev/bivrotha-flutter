@@ -30,6 +30,8 @@ class Routes {
   static const bulkImport = '/v1/import';
   static const segmentMembership = '/v1/segments/{segment}/membership/{subject}';
   static const consent = '/v1/consent/{subject}';
+  static const audienceMember = '/v1/audiences/{id}/members/{subject}';
+  static const audienceMembersCheck = '/v1/audiences/{id}/members:check';
   static const flagsUsage = '/v1/flags/usage';
   static const visitorTokensRevoke = '/v1/visitor-tokens/revoke';
   static const appChallenge = '/v1/app-tokens/challenge';
