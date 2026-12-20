@@ -37,6 +37,7 @@ class Routes {
   static const eventFates = '/v1/events/fates';
   static const rules = '/v1/rules';
   static const limits = '/v1/limits';
+  static const traitsBatch = '/v1/traits/batch';
   static const aliasBatch = '/v1/alias/batch';
   static const predictionScoresLookup = '/v1/predictions/scores/lookup';
   static const whoami = '/v1/whoami';
