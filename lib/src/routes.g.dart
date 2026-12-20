@@ -35,6 +35,8 @@ class Routes {
   static const appChallenge = '/v1/app-tokens/challenge';
   static const appTokens = '/v1/app-tokens';
   static const consentSelf = '/v1/consent/self';
+  static const consentBatch = '/v1/consent/batch';
+  static const consentLookup = '/v1/consent/lookup';
   static const status = '/v1/status';
   static const eventFates = '/v1/events/fates';
   static const rules = '/v1/rules';
