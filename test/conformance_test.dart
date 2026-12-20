@@ -34,7 +34,7 @@ Map<String, dynamic> _withDefaults(Map<String, dynamic> e, Object? defaults) {
   for (final d in ((defaults as Map<String, dynamic>?) ?? const {}).entries) {
     if (d.key == 'sentAt') continue;
     final mine = out[d.key];
-    out[d.key] = mine is Map && d.value is Map ? {...(d.value as Map), ...mine} : (mine ?? d.value);
+    out[d.key] = mine is Map && d.value is Map ? <String, dynamic>{...(d.value as Map), ...mine} : (mine ?? d.value);
   }
   return out;
 }
