@@ -43,6 +43,10 @@ class Routes {
   static const limits = '/v1/limits';
   static const traitsBatch = '/v1/traits/batch';
   static const aliasBatch = '/v1/alias/batch';
+  static const eventDelete = '/v1/events/{id}';
+  static const eventsDeleteMany = '/v1/events/delete';
+  static const refunds = '/v1/refunds';
+  static const refund = '/v1/refunds/{id}';
   static const predictionScoresLookup = '/v1/predictions/scores/lookup';
   static const embedTokens = '/v1/embed-tokens';
   static const whoami = '/v1/whoami';
