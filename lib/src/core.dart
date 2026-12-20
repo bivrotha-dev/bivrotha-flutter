@@ -410,8 +410,10 @@ bool _matches(({String attr, String op, Object? value}) c,
 
   switch (c.op) {
     case 'exists':
+    case 'known':
       return actual != null;
     case 'not_exists':
+    case 'unknown':
       return actual == null;
     case 'not_in':
     case 'neq':
