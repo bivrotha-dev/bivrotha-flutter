@@ -50,6 +50,8 @@ class Routes {
   static const refunds = '/v1/refunds';
   static const refund = '/v1/refunds/{id}';
   static const predictionScoresLookup = '/v1/predictions/scores/lookup';
+  static const catalogAvailability = '/v1/catalogs/availability';
+  static const catalogSignals = '/v1/catalogs/signals';
   static const embedTokens = '/v1/embed-tokens';
   static const whoami = '/v1/whoami';
   static const profileWearers = '/v1/profiles/{subject}/wearers';
