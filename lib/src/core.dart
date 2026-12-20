@@ -1379,6 +1379,7 @@ class RecommendRequest {
     this.cursor,
     this.mix,
     this.sponsored,
+    this.vector,
   });
 
   final String? slot, catalog, strategy, itemId, segmentId, purpose;
@@ -1407,6 +1408,9 @@ class RecommendRequest {
   /// Paid candidates placed at fixed positions among the organic items (RC-69): `{candidates: [{id, bid}], positions, minRelevance, max}`. Placed items answer `sponsored: true` and reason `sponsored`; always show the Sponsored label.
   final Map<String, Object?>? sponsored;
 
+  /// RC-62, `visually_similar`: rank against this instead of the anchor's stored vector: `{space?, values?, text?}`: `values` (exactly the space's dimension) or `text` (a computed space).
+  final Map<String, Object?>? vector;
+
   /// This request with [paging] set and [cursor] replaced ('' clears it).
   RecommendRequest copyWith({bool? paging, String? cursor}) => RecommendRequest(
         slot: slot,
@@ -1426,6 +1430,7 @@ class RecommendRequest {
         cursor: cursor == null ? this.cursor : (cursor.isEmpty ? null : cursor),
         mix: mix,
         sponsored: sponsored,
+        vector: vector,
       );
 
   Map<String, Object?> toJson({String? subject}) => {
@@ -1447,6 +1452,7 @@ class RecommendRequest {
         if (cursor != null) 'cursor': cursor,
         if (mix != null) 'mix': [for (final m in mix!) m.toJson()],
         if (sponsored != null) 'sponsored': sponsored,
+        if (vector != null) 'vector': vector,
       };
 }
 
