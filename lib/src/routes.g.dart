@@ -45,6 +45,7 @@ class Routes {
   static const whoami = '/v1/whoami';
   static const profileWearers = '/v1/profiles/{subject}/wearers';
   static const profileWearer = '/v1/profiles/{subject}/wearers/{wearer}';
+  static const profileFixtures = '/v1/profiles/fixtures';
   static const recommendBatch = '/v1/recommend/batch';
   static const profileContacts = '/v1/profiles/{subject}/contacts';
   static const profileContact = '/v1/profiles/{subject}/contacts/{id}';
