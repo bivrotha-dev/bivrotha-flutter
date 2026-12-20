@@ -40,6 +40,9 @@ final interests = await bvr.features(['affinity:*', 'intent']);
 final ranked = await bvr.recommend(['l_1', 'l_2'], limit: 2);
 // The one recommend body (docs/recommendations.md). Non-personal until personalization is on.
 final recs = await bvr.recommendations(const RecommendRequest(slot: 'home'));
+// One list in pages (up to 1000 items), or 2 to 5 strategies blended; item.strategy names the component:
+await for (final page in bvr.recommendationPages(const RecommendRequest(slot: 'grid', limit: 20))) { render(page.items); }
+await bvr.recommendations(const RecommendRequest(slot: 'home', mix: [RecommendMixEntry('for_you', 3), RecommendMixEntry('newest', 1)]));
 // recs.recId goes on recommendation_shown / clicked; recs.strategy, variant, fallback, personalized
 // and removed describe the answer; items carry id, score, reasonCode, fields. recommend(ids) returns
 // recommendations(...).items only.

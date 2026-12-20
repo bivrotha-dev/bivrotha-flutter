@@ -935,10 +935,23 @@ class Bivrotha {
     final res = await _client.post(
       Uri.parse('$endpoint${Routes.recommend}?k=${Uri.encodeQueryComponent(propertyKey)}'),
       headers: {'content-type': 'application/json'},
-      body: jsonEncode(q.toJson(subject: _personalization ? subjectId : null)),
+      // a cursor continues its list: the person is the one it was issued for
+      body: jsonEncode(q.toJson(subject: _personalization && q.cursor == null ? subjectId : null)),
     );
     if (res.statusCode < 200 || res.statusCode >= 300) throw BivrothaException(res.statusCode);
     return Recommendations.fromJson(jsonDecode(res.body) as Map<String, dynamic>);
+  }
+
+  /// Pages through one ranked list (RC-50): sends [q] with `paging: true`, then each page's `nextCursor`
+  /// (with `limit` and `fields`), and yields every page until the last. `limit` (1 to 100) is the page
+  /// size, so a list reaches up to 1000 items.
+  Stream<Recommendations> recommendationPages([RecommendRequest q = const RecommendRequest()]) async* {
+    var page = await recommendations(q.copyWith(paging: true, cursor: ''));
+    yield page;
+    while (page.nextCursor != null) {
+      page = await recommendations(RecommendRequest(cursor: page.nextCursor, limit: q.limit, fields: q.fields));
+      yield page;
+    }
   }
 
   /// The old name of [recommendations].
@@ -1362,6 +1375,9 @@ class RecommendRequest {
     this.limit,
     this.purpose,
     this.fields,
+    this.paging,
+    this.cursor,
+    this.mix,
   });
 
   final String? slot, catalog, strategy, itemId, segmentId, purpose;
@@ -1373,6 +1389,39 @@ class RecommendRequest {
   /// Sent as-is: see docs/recommendations.md section 6.
   final Map<String, Object?>? filters, rules;
   final int? limit;
+
+  /// `true` stores the whole ranked list (up to 1000 items) for 30 minutes after its last read and
+  /// answers `nextCursor` (RC-50); send it as [cursor] for the next page, or use [Bivrotha.recommendationPages].
+  /// Not with [candidateIds], [candidates] or a [mix].
+  final bool? paging;
+
+  /// The `nextCursor` of an earlier paged answer: the next [limit] items of the same list. Only [limit]
+  /// and [fields] may accompany it; an expired list answers 410 `cursor_expired`.
+  final String? cursor;
+
+  /// Blend 2 to 5 strategies into one list (RC-58), interleaved by `share`. Not with [strategy],
+  /// [candidateIds] or [candidates]. The answer's strategy is `mix`.
+  final List<RecommendMixEntry>? mix;
+
+  /// This request with [paging] set and [cursor] replaced ('' clears it).
+  RecommendRequest copyWith({bool? paging, String? cursor}) => RecommendRequest(
+        slot: slot,
+        catalog: catalog,
+        strategy: strategy,
+        itemId: itemId,
+        segmentId: segmentId,
+        candidateIds: candidateIds,
+        candidates: candidates,
+        seenIds: seenIds,
+        filters: filters,
+        rules: rules,
+        limit: limit,
+        purpose: purpose,
+        fields: fields,
+        paging: paging ?? this.paging,
+        cursor: cursor == null ? this.cursor : (cursor.isEmpty ? null : cursor),
+        mix: mix,
+      );
 
   Map<String, Object?> toJson({String? subject}) => {
         if (subject != null) 'subject': subject,
@@ -1389,16 +1438,50 @@ class RecommendRequest {
         if (limit != null) 'limit': limit,
         if (purpose != null) 'purpose': purpose,
         if (fields != null) 'fields': fields,
+        if (paging != null) 'paging': paging,
+        if (cursor != null) 'cursor': cursor,
+        if (mix != null) 'mix': [for (final m in mix!) m.toJson()],
+      };
+}
+
+/// One component of a [RecommendRequest.mix]: the shares are relative and normalised to sum to 1.
+class RecommendMixEntry {
+  const RecommendMixEntry(this.strategy, this.share, {this.itemId, this.itemIds, this.segmentId});
+
+  final String strategy;
+
+  /// Greater than 0.
+  final double share;
+
+  /// Anchor item of this component alone.
+  final String? itemId;
+
+  /// Anchor items of this component alone (at most 50).
+  final List<String>? itemIds;
+
+  /// Segment of this component alone (popular_in_segment).
+  final String? segmentId;
+
+  Map<String, Object?> toJson() => {
+        'strategy': strategy,
+        'share': share,
+        if (itemId != null) 'itemId': itemId,
+        if (itemIds != null) 'itemIds': itemIds,
+        if (segmentId != null) 'segmentId': segmentId,
       };
 }
 
 class RecItem {
-  const RecItem(this.id, this.score, {this.reasonCode, this.reasonText, this.reasonOwner, this.fields = const {}});
+  const RecItem(this.id, this.score,
+      {this.reasonCode, this.reasonText, this.reasonOwner, this.strategy, this.fields = const {}});
 
   final String id;
   final double score;
   /// [reasonOwner] is the followed owner behind a `followed_owner` reason.
   final String? reasonCode, reasonText, reasonOwner;
+
+  /// Blended answers (RC-58): the component (strategy) that supplied this item.
+  final String? strategy;
 
   /// Catalog fields as returned (title, url, image, price, currency, ...).
   final Map<String, Object?> fields;
@@ -1411,9 +1494,10 @@ class RecItem {
       reasonCode: reason?['code'] as String?,
       reasonText: reason?['text'] as String?,
       reasonOwner: reason?['owner'] as String?,
+      strategy: j['strategy'] as String?,
       fields: {
         for (final e in j.entries)
-          if (!const {'id', 'itemId', 'score', 'reason'}.contains(e.key)) e.key: e.value,
+          if (!const {'id', 'itemId', 'score', 'reason', 'strategy'}.contains(e.key)) e.key: e.value,
       },
     );
   }
@@ -1428,7 +1512,9 @@ class Recommendations {
       this.fallback,
       this.personalized,
       required this.items,
-      this.removed = const []});
+      this.removed = const [],
+      this.nextCursor,
+      this.mix});
 
   final String? recId, strategy, variant, fallback;
 
@@ -1438,6 +1524,12 @@ class Recommendations {
 
   /// Re-rank mode: candidates you sent that were left out, as {id, reason}.
   final List<({String id, String reason})> removed;
+
+  /// Paged answers (RC-50): the cursor of the next page (send it as `cursor`); null on the last page.
+  final String? nextCursor;
+
+  /// Blended answers (RC-58): how many items each component served.
+  final List<RecommendMixServed>? mix;
 
   factory Recommendations.fromJson(Map<String, dynamic> j) => Recommendations(
         recId: j['recId'] as String?,
@@ -1453,5 +1545,26 @@ class Recommendations {
           for (final r in (j['removed'] as List? ?? const []).cast<Map<String, dynamic>>())
             (id: r['id'] as String, reason: r['reason'] as String? ?? ''),
         ],
+        nextCursor: j['nextCursor'] as String?,
+        mix: j['mix'] == null
+            ? null
+            : [
+                for (final c in (j['mix'] as List).cast<Map<String, dynamic>>())
+                  RecommendMixServed(c['strategy'] as String, (c['share'] as num? ?? 0).toDouble(),
+                      (c['served'] as num? ?? 0).toInt(),
+                      fallback: c['fallback'] as String?),
+              ],
       );
+}
+
+/// What one component of a blended answer served.
+class RecommendMixServed {
+  const RecommendMixServed(this.strategy, this.share, this.served, {this.fallback});
+
+  final String strategy;
+  final double share;
+  final int served;
+
+  /// Why it served nothing: `no_subject`, `no_consent`, `cold_start`, `unknown_item` ...
+  final String? fallback;
 }

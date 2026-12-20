@@ -6,6 +6,7 @@ All notable changes to this SDK. Format: [Keep a Changelog](https://keepachangel
 
 ### Added
 
+- Paging and blending (RC-50, RC-58): `RecommendRequest.paging`, `cursor` and `mix` (`RecommendMixEntry`: strategy, share, itemId, itemIds, segmentId); `Recommendations.nextCursor` and `mix` (`RecommendMixServed`), and `RecItem.strategy`. `recommendationPages(q)` is a `Stream` of every page of one list up to 1000 items. A request with a `cursor` leaves the subject out, as the cursor already belongs to one person.
 - App life-cycle events (EV-48): `autoLifecycle` option (default true). `BivrothaLifecycle(bvr)` now sends `app_installed` on the first start of an install and `app_updated {previous_version, previous_build}` when `host.appVersion` / `host.appBuild` (from `package_info_plus`) changed (`trackInstallOrUpdate()`; kept in storage once consent is granted), then the cold `app_opened` as before. `autoLifecycle: false` sends none of the life-cycle events.
 - `pushReceived(payload)` reports `push_received` and `pushOpened(payload, action:)` reports `push_opened` then `app_opened {from: push}`, with the message, campaign and journey ids read from the notification data.
 - A 429 `quota_exceeded` is never retried (OP-45): `flush()` keeps the queue, logs one warning and sends nothing until `resetsAt`. Calls that throw raise `QuotaExceededException` (a `BivrothaException`, `retryable` false) with `meter`, `scope`, `limit`, `used`, `resetsAt` and `upgradeUrl`. `rate_limited` is still retried.
