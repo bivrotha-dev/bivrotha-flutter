@@ -96,7 +96,9 @@ void main() {
   }
   // a case that `requires` an ability (e.g. "timer": a fake clock) is skipped: this runner has none
   final cases = (_fixture()['cases'] as List).cast<Map<String, dynamic>>();
-  for (final c in cases.where((c) => c['requires'] == null)) {
+  // a case naming `sdks` without flutter is not for this runner
+  for (final c in cases.where(
+      (c) => c['requires'] == null && (c['sdks'] == null || (c['sdks'] as List).contains('flutter')))) {
     test(c['name'], () async {
       final storage = MemoryStorage(); // survives "restart": shared by every client
       final sent = <List<String>>[];

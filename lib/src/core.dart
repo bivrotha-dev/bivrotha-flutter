@@ -1322,7 +1322,7 @@ class Bivrotha {
 
     final first = await send(false);
     // Write proof (EV-23): on visitor_token_required / _invalid ask for a new token, send the batch once more.
-    return _visitorRefused(first) ? send(true) : first;
+    return _visitorRefused(first) ? await send(true) : first;
   }
 
   /// The cached provider token until it expires (`v1.<expiry epoch seconds>.<sig>`), else a new one.
@@ -1399,7 +1399,6 @@ class Bivrotha {
     return {
       'eventId': uuidv7(now),
       'eventName': eventName,
-      'schemaVersion': 1,
       'occurredAt': DateTime.fromMillisecondsSinceEpoch(now, isUtc: true).toIso8601String(),
       'subject': {'propertyIdScoped': _anon, if (_accountId != null) 'accountId': _accountId},
       // the edge rejects events without a purpose; events only leave after analytics consent

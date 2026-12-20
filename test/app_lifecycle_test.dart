@@ -10,7 +10,10 @@ import 'package:test/test.dart';
 // `appLifecycle` and `pushReceipts` sections of sdk/conformance.d/ev-p17.json.
 
 List<Map<String, dynamic>> _cases(String section) {
-  final f = File('../conformance.d/ev-p17.json');
+  // the merged sdk/conformance.json (conformance.d/ev-p17.json is merged into it); testdata/ in a mirror
+  final f = File('testdata/conformance.json').existsSync()
+      ? File('testdata/conformance.json')
+      : File('../conformance.json');
   final root = jsonDecode(f.readAsStringSync()) as Map<String, dynamic>;
   return ((root[section] as Map<String, dynamic>)['cases'] as List).cast<Map<String, dynamic>>();
 }
