@@ -1378,6 +1378,7 @@ class RecommendRequest {
     this.paging,
     this.cursor,
     this.mix,
+    this.sponsored,
   });
 
   final String? slot, catalog, strategy, itemId, segmentId, purpose;
@@ -1403,6 +1404,9 @@ class RecommendRequest {
   /// [candidateIds] or [candidates]. The answer's strategy is `mix`.
   final List<RecommendMixEntry>? mix;
 
+  /// Paid candidates placed at fixed positions among the organic items (RC-69): `{candidates: [{id, bid}], positions, minRelevance, max}`. Placed items answer `sponsored: true` and reason `sponsored`; always show the Sponsored label.
+  final Map<String, Object?>? sponsored;
+
   /// This request with [paging] set and [cursor] replaced ('' clears it).
   RecommendRequest copyWith({bool? paging, String? cursor}) => RecommendRequest(
         slot: slot,
@@ -1421,6 +1425,7 @@ class RecommendRequest {
         paging: paging ?? this.paging,
         cursor: cursor == null ? this.cursor : (cursor.isEmpty ? null : cursor),
         mix: mix,
+        sponsored: sponsored,
       );
 
   Map<String, Object?> toJson({String? subject}) => {
@@ -1441,6 +1446,7 @@ class RecommendRequest {
         if (paging != null) 'paging': paging,
         if (cursor != null) 'cursor': cursor,
         if (mix != null) 'mix': [for (final m in mix!) m.toJson()],
+        if (sponsored != null) 'sponsored': sponsored,
       };
 }
 
