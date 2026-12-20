@@ -35,6 +35,8 @@ class Routes {
   static const appChallenge = '/v1/app-tokens/challenge';
   static const appTokens = '/v1/app-tokens';
   static const consentSelf = '/v1/consent/self';
+  static const consentBatch = '/v1/consent/batch';
+  static const consentLookup = '/v1/consent/lookup';
   static const status = '/v1/status';
   static const eventFates = '/v1/events/fates';
   static const rules = '/v1/rules';
@@ -42,9 +44,11 @@ class Routes {
   static const traitsBatch = '/v1/traits/batch';
   static const aliasBatch = '/v1/alias/batch';
   static const predictionScoresLookup = '/v1/predictions/scores/lookup';
+  static const embedTokens = '/v1/embed-tokens';
   static const whoami = '/v1/whoami';
   static const profileWearers = '/v1/profiles/{subject}/wearers';
   static const profileWearer = '/v1/profiles/{subject}/wearers/{wearer}';
+  static const profileFixtures = '/v1/profiles/fixtures';
   static const profileWhyNot = '/v1/profiles/{subject}/why-not';
   static const recommendBatch = '/v1/recommend/batch';
   static const profileContacts = '/v1/profiles/{subject}/contacts';
