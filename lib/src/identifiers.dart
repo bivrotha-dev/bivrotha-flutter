@@ -99,20 +99,48 @@ String sha256Hex(List<int> data) {
   return h.map((x) => x.toRadixString(16).padLeft(8, '0')).join();
 }
 
-const _sensitive = ['password', 'passwd', 'secret', 'token', 'ssn', 'cvv', 'cvc', 'cardnumber', 'authorization', 'apikey'];
+// A key is secret by its whole segments (camelCase, _, -, .), never by a substring: max_tokens, token_count,
+// tokenizer and passwordless_enabled are not.
+const _words = {'password', 'passwd', 'pwd', 'passphrase', 'secret', 'ssn', 'cvv', 'cvc', 'authorization'};
+const _joined = {
+  'apikey', 'accesskey', 'privatekey', 'secretkey', 'cardnumber', 'cardnum', 'accesstoken', 'refreshtoken', 'idtoken',
+  'authtoken', 'apitoken', 'bearertoken', 'sessiontoken', 'csrftoken',
+};
 final _emailInText = RegExp(r'[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}');
 
-/// A copy (maps, lists and strings) with sensitive keys set to "[redacted]" and email addresses in text to "[email]".
-Object? scrubPii(Object? value) {
-  if (value is String) return value.replaceAll(_emailInText, '[email]');
-  if (value is List) return [for (final v in value) scrubPii(v)];
-  if (value is Map) {
-    return {
-      for (final e in value.entries)
-        e.key: _sensitive.any((w) => e.key.toString().toLowerCase().replaceAll('_', '').replaceAll('-', '').contains(w))
-            ? '[redacted]'
-            : scrubPii(e.value),
-    };
+bool _secretKey(String key) {
+  final seg = key
+      .replaceAllMapped(RegExp(r'([a-z0-9])([A-Z])'), (m) => '${m[1]} ${m[2]}')
+      .split(RegExp(r'[^A-Za-z0-9]+'))
+      .where((x) => x.isNotEmpty)
+      .map((x) => x.toLowerCase())
+      .toList();
+  if (seg.length == 1 && seg[0] == 'token') return true;
+  for (var i = 0; i < seg.length; i++) {
+    if (_words.contains(seg[i]) || _joined.contains(seg[i]) || (i > 0 && _joined.contains(seg[i - 1] + seg[i]))) return true;
   }
-  return value;
+  return false;
+}
+
+/// A copy (maps, lists and strings) with secret keys set to "[redacted]" and email addresses in text to "[email]".
+/// [allow] and [deny] are key names (any case, exact) that are never or always redacted; deny wins.
+Object? scrubPii(Object? value, {List<String> allow = const [], List<String> deny = const []}) {
+  final a = allow.map((k) => k.toLowerCase()).toSet();
+  final d = deny.map((k) => k.toLowerCase()).toSet();
+  Object? walk(Object? v) {
+    if (v is String) return v.replaceAll(_emailInText, '[email]');
+    if (v is List) return [for (final x in v) walk(x)];
+    if (v is Map) {
+      return {
+        for (final e in v.entries)
+          e.key: () {
+            final l = e.key.toString().toLowerCase();
+            return d.contains(l) || (!a.contains(l) && _secretKey(e.key.toString())) ? '[redacted]' : walk(e.value);
+          }(),
+      };
+    }
+    return v;
+  }
+
+  return walk(value);
 }

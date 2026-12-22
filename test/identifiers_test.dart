@@ -17,7 +17,7 @@ void main() {
         'normalizeEmail' => normalizeEmail(c['input'] as String),
         'normalizePhone' => normalizePhone(c['input'] as String, code),
         'hashIdentifier' => hashIdentifier(c['kind'] as String, c['input'] as String, code),
-        _ => scrubPii(c['input']),
+        _ => scrubPii(c['input'], allow: ((c['allow'] ?? []) as List).cast<String>(), deny: ((c['deny'] ?? []) as List).cast<String>()),
       };
       expect(got, c['expect']);
     });
