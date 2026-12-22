@@ -1,6 +1,6 @@
 Pod::Spec.new do |s|
   s.name             = 'bivrotha'
-  s.version          = '0.2.0'
+  s.version          = '0.5.0'
   s.summary          = 'Bivrotha Flutter SDK: ships the App Store privacy manifest.'
   s.homepage         = 'https://bivrotha.com/docs'
   s.license          = { :file => '../LICENSE' }
