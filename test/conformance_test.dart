@@ -13,13 +13,6 @@ Map<String, dynamic> _fixture() {
   return (jsonDecode(f.readAsStringSync()) as Map<String, dynamic>)['mobile'] as Map<String, dynamic>;
 }
 
-Map<String, dynamic> _vectors() {
-  final f = File('testdata/flags-v2-vectors.json').existsSync()
-      ? File('testdata/flags-v2-vectors.json')
-      : File('../flags-v2-vectors.json');
-  return jsonDecode(f.readAsStringSync()) as Map<String, dynamic>;
-}
-
 Map<String, dynamic> _section(String name) {
   final f = File('testdata/conformance.json').existsSync()
       ? File('testdata/conformance.json')
@@ -67,33 +60,7 @@ Future<List<Map<String, dynamic>>> _drive(
 }
 
 void main() {
-  // Flags ruleset v2, shared with the engine and every SDK: sdk/flags-v2-vectors.json
-  final v2 = _vectors();
-  final flags = {
-    for (final j in (v2['flags'] as List).cast<Map<String, dynamic>>()) j['key'] as String: Flag.fromJson(j)
-  };
-  for (final c in (v2['cases'] as List).cast<Map<String, dynamic>>()) {
-    test('flags v2: ${c['name']}', () {
-      final x = c['ctx'] as Map<String, dynamic>;
-      final d = evaluateWith(flags[c['flag']]!,
-          subject: x['subject'] as String? ?? '',
-          personalization: x['personalization'] == true,
-          segments: (x['segments'] as List? ?? const []).cast<String>(),
-          traits: (x['traits'] as Map<String, dynamic>?) ?? const {},
-          environment: x['environment'] as String?,
-          now: x['now'] as int?);
-      final want = c['expect'] as Map<String, dynamic>;
-      expect(d.variant, want['variant']);
-      expect(d.value, equals(want['value']));
-      expect(d.exposure, want['exposure']);
-    });
-  }
   final inv = _fixture()['invariants'] as Map<String, dynamic>;
-  for (final v in (_fixture()['bucket'] as List).cast<Map<String, dynamic>>()) {
-    test('bucket ${v['salt']}/${v['flag']}/${v['subject']}', () {
-      expect(bucket(v['salt'], v['flag'], v['subject']).toStringAsFixed(12), v['value']);
-    });
-  }
   // a case that `requires` an ability (e.g. "timer": a fake clock) is skipped: this runner has none
   final cases = (_fixture()['cases'] as List).cast<Map<String, dynamic>>();
   // a case naming `sdks` without flutter is not for this runner

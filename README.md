@@ -30,12 +30,11 @@ await bvr.pushOpened(message.data, action: null);  // push_opened, then app_open
 
 await bvr.track('app.open');                 // held in memory until consent is known
 await bvr.setConsent(ConsentStatus.granted); // persists and sends; denied drops, revoking purges
-await bvr.setPersonalization(true);          // flags, features, recommendations
+await bvr.setPersonalization(true);          // features, recommendations
 await bvr.identify('account-123');
 await bvr.openUri(uri);                      // deep link: utm_* attribution only
 await bvr.setPushToken(fcmToken);
 
-final v = await bvr.variant('checkout_v2', fallback: 'control');
 final interests = await bvr.features(['affinity:*', 'intent']);
 final ranked = await bvr.recommend(['l_1', 'l_2'], limit: 2);
 // The one recommend body (docs/recommendations.md). Non-personal until personalization is on.

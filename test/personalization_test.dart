@@ -5,9 +5,6 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:test/test.dart';
 
-const flagJson =
-    '{"flags":[{"key":"checkout","enabled":true,"default_variant":"control","variants":[{"key":"treatment","weight":1}]}]}';
-
 class FakeEdge {
   final routes = <String, String>{};
   final reads = <http.Request>[];
@@ -62,59 +59,12 @@ void main() {
   });
 
   test('fails closed with no network call until both consents are given', () async {
-    final e = FakeEdge()..routes['/v1/flags'] = flagJson;
+    final e = FakeEdge();
     final c = make(e);
-    expect(await c.variant('checkout'), 'control');
     await c.setConsent(ConsentStatus.granted);
-    expect(await c.variant('checkout', fallback: 'off'), 'off');
     expect(await c.features(['*']), isEmpty);
     expect(await c.recommend(['a']), isEmpty);
     expect(e.reads, isEmpty);
-  });
-
-  test('flags evaluate locally with one exposure', () async {
-    final e = FakeEdge()..routes['/v1/flags'] = flagJson;
-    final c = make(e);
-    await c.setConsent(ConsentStatus.granted);
-    await c.setPersonalization(true);
-    expect(await c.variant('checkout'), 'treatment');
-    expect(await c.variant('checkout'), 'treatment');
-    expect(await c.variant('missing', fallback: 'x'), 'x');
-    expect(e.reads, hasLength(1));
-    expect(e.events.where((x) => x['eventName'] == r'$exposure'), hasLength(1));
-  });
-
-  test('a raised epoch sends the exposure again, the same epoch does not (AJ-83)', () async {
-    String doc(int epoch) =>
-        '{"flags":[{"key":"checkout","enabled":true,"default_variant":"control","variants":[{"key":"treatment","weight":1}],"epoch":$epoch}]}';
-    final e = FakeEdge()..routes['/v1/flags'] = doc(0);
-    final c = make(e);
-    await c.setConsent(ConsentStatus.granted);
-    await c.setPersonalization(true);
-    int exposures() => e.events.where((x) => x['eventName'] == r'$exposure').length;
-    for (var i = 0; i < 2; i++) {
-      await c.variant('checkout');
-    }
-    expect(exposures(), 1);
-    e.routes['/v1/flags'] = doc(1);
-    c.refreshFlags();
-    for (var i = 0; i < 2; i++) {
-      await c.variant('checkout');
-    }
-    expect(exposures(), 2);
-    c.refreshFlags();
-    for (var i = 0; i < 2; i++) {
-      await c.variant('checkout');
-    }
-    expect(exposures(), 2);
-  });
-
-  test('flag read failure returns the fallback', () async {
-    final e = FakeEdge()..readStatus = 500;
-    final c = make(e);
-    await c.setConsent(ConsentStatus.granted);
-    await c.setPersonalization(true);
-    expect(await c.variant('checkout', fallback: 'safe'), 'safe');
   });
 
   test('features and recommend', () async {
@@ -188,55 +138,9 @@ void main() {
     expect(s.m.containsKey('bvr_pz'), isFalse);
   });
 
-  test('evaluate respects audience and rollout; glob escapes', () {
-    Flag f({String? audience, double? pct}) => Flag(
-        key: 'checkout',
-        enabled: true,
-        defaultVariant: 'control',
-        variants: [(key: 't', weight: 1, value: null)],
-        audience: audience,
-        rolloutPct: pct);
-    expect(evaluate(f(audience: 'vip'), 'u1').variant, 'control');
-    expect(evaluate(f(audience: 'vip'), 'u1', ['vip']).variant, 't');
-    expect(evaluate(f(pct: 0), 'u1').exposure, isFalse);
+  test('glob escapes', () {
     expect(globMatch('a.b*', 'a.bc'), isTrue);
     expect(globMatch('a.b*', 'axbc'), isFalse);
-  });
-
-  test('rule variants and typed values (ruleset v2)', () async {
-    final e = FakeEdge()
-      ..routes['/v1/flags'] = jsonEncode({
-        'environment': 'prod',
-        'flags': [
-          {
-            'key': 'limit',
-            'enabled': true,
-            'default_variant': 'low',
-            'type': 'number',
-            'rollout_pct': 0,
-            'variants': [
-              {'key': 'low', 'weight': 1, 'value': 10},
-              {'key': 'high', 'weight': 1, 'value': 20},
-            ],
-            'rules': [
-              {
-                'conditions': [
-                  {'attr': 'trait.plan', 'op': 'eq', 'value': 'pro'}
-                ],
-                'variant': 'high',
-              }
-            ],
-          }
-        ],
-      });
-    final c = make(e);
-    await c.setConsent(ConsentStatus.granted);
-    await c.setPersonalization(true);
-    expect(await c.variant('limit', traits: {'plan': 'pro'}), 'high');
-    expect(await c.value('limit', 0, traits: {'plan': 'pro'}), 20);
-    expect(await c.value('limit', 0.0), 10.0);
-    expect(await c.value('limit', 'x'), 'x');
-    expect(await c.value('missing', 5), 5);
   });
 
   test('screens, deep links, push token and wire shape', () async {
