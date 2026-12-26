@@ -6,8 +6,8 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:test/test.dart';
 
-// EV-48: install and update detection, the life-cycle events and the push receipts, driven by the
-// `appLifecycle` and `pushReceipts` sections of sdk/conformance.d/ev-p17.json.
+// EV-48: install and update detection and the life-cycle events, driven by the
+// `appLifecycle` section of sdk/conformance.d/ev-p17.json.
 
 List<Map<String, dynamic>> _cases(String section) {
   // the merged sdk/conformance.json (conformance.d/ev-p17.json is merged into it); testdata/ in a mirror
@@ -20,7 +20,6 @@ List<Map<String, dynamic>> _cases(String section) {
 
 const _kept = {
   'cold', 'from', 'previous_version', 'previous_build', 'link', 'utm_source', 'utm_medium',
-  'message_id', 'campaign_id', 'journey_id', 'channel', 'action',
 };
 
 class _Edge {
@@ -104,21 +103,4 @@ void main() {
     await bvr.flush();
     expect(e.events, isEmpty);
   });
-
-  for (final c in _cases('pushReceipts')) {
-    test('push: ${c['name']}', () async {
-      final e = _Edge();
-      final bvr = _make(e, MemoryStorage());
-      if (c['consent'] == 'granted') await bvr.setConsent(ConsentStatus.granted);
-      for (final st in (c['steps'] as List).cast<Map<String, dynamic>>()) {
-        if (st['do'] == 'pushReceived') {
-          await bvr.pushReceived(st['payload']);
-        } else {
-          await bvr.pushOpened(st['payload'], action: st['action'] as String?);
-        }
-      }
-      await bvr.flush();
-      expect(jsonDecode(jsonEncode(e.shape)), (c['expect'] as Map<String, dynamic>)['events']);
-    });
-  }
 }

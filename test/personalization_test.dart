@@ -143,17 +143,15 @@ void main() {
     expect(globMatch('a.b*', 'axbc'), isFalse);
   });
 
-  test('screens, deep links, push token and wire shape', () async {
+  test('screens, deep links and wire shape', () async {
     final e = FakeEdge();
     final c = make(e);
     await c.setConsent(ConsentStatus.granted);
     await c.screen('Home');
     await c.screen('Cart');
     await c.openUri(Uri.parse('myapp://product/1?utm_source=mail&token=secret#x'));
-    await c.setPushToken('tok');
     expect(e.events[1]['attributes'], {'screen': 'Cart', 'from': 'Home'});
     expect(e.events[2]['attributes'], {'link': 'myapp://product/1', 'utm_source': 'mail'});
-    expect(e.events[3]['attributes'], {'provider': 'fcm', 'token': 'tok'});
     for (final ev in e.events) {
       expect(ev['purposes'], ['PURPOSE_ANALYTICS']);
     }

@@ -573,73 +573,6 @@ class Bivrotha {
     if (c.isNotEmpty) _landing = c;
   }
 
-  /// Records the device push token (FCM or APNs) so journeys can reach this install; sent only after consent.
-  Future<void> setPushToken(String token, {String provider = 'fcm'}) {
-    _lastPush = (token, provider);
-    return track(r'$push_token', {'provider': provider, 'token': token});
-  }
-
-  (String, String)? _lastPush;
-
-  /// Switches the token last given to setPushToken off (false) or on (true); the token is kept. Nothing is sent before a token was registered.
-  Future<void> setPushSubscribed(bool subscribed) {
-    final last = _lastPush;
-    if (last == null) return Future.value();
-    return track(r'$push_token', {'provider': last.$2, 'token': last.$1, 'subscribed': subscribed});
-  }
-
-  /// Reports push_opened from the notification's data map (the keys Bivrotha put there). Completes false, sending nothing, for a notification Bivrotha did not send.
-  Future<bool> trackPushOpened(Map<String, Object?> data) async {
-    final id = data['bivrotha_message_id'];
-    if (id is! String) return false;
-    final a = <String, Object?>{'message_id': id};
-    if (data['journey_id'] is String) a['journey_id'] = data['journey_id'];
-    if (data['step'] is String) a['step'] = data['step'];
-    await track('push_opened', a);
-    return true;
-  }
-
-  /// The notification's data map in the shapes the push libraries hand over: the first map that holds `bivrotha_message_id`.
-  static Map<Object?, Object?>? _pushData(Object? p) {
-    final queue = <Object?>[p];
-    for (var i = 0; i < queue.length && i < 64; i++) { // each map queues six slots, null or not: 8 stopped before content.data
-      final m = queue[i];
-      if (m is! Map) continue;
-      if (m['bivrotha_message_id'] is String) return m;
-      for (final k in const ['data', 'userInfo', 'response', 'notification', 'request', 'content']) {
-        queue.add(m[k]);
-      }
-    }
-    return null;
-  }
-
-  static Map<String, Object?> _pushAttrs(Map<Object?, Object?> d) => {
-        'message_id': d['bivrotha_message_id'],
-        for (final k in const ['campaign_id', 'journey_id'])
-          if (d[k] is String && (d[k] as String).isNotEmpty) k: d[k],
-      };
-
-  /// Reports that a notification reached the device: push_received with the message, campaign and
-  /// journey ids Bivrotha put in its data (channel: push). Pass the message's data map (or a map holding
-  /// it). Completes false, sending nothing, for a notification Bivrotha did not send.
-  Future<bool> pushReceived(Object? payload) async {
-    final d = _pushData(payload);
-    if (d == null) return false;
-    await track('push_received', {..._pushAttrs(d), 'channel': 'push'});
-    return true;
-  }
-
-  /// Reports that the person opened the app from a notification: push_opened with the message,
-  /// campaign and journey ids (and [action] when one of its buttons was pressed), then app_opened
-  /// with from: push. Completes false, sending nothing, for a notification Bivrotha did not send.
-  Future<bool> pushOpened(Object? payload, {String? action}) async {
-    final d = _pushData(payload);
-    if (d == null) return false;
-    await track('push_opened', {..._pushAttrs(d), if (action != null && action.isNotEmpty) 'action': action});
-    await track('app_opened', {'from': 'push'});
-    return true;
-  }
-
   (String, String)? _pendingVersion;
 
   /// First start of this install -> app_installed; a different version or build than the last start
@@ -931,32 +864,6 @@ class Bivrotha {
 
   /// Clears every stated preference.
   Future<Map<String, dynamic>?> clearPreferences() => _prefs('DELETE');
-
-  /// Native in-app channel: unread journey messages, newest first. Sending already required the
-  /// journey's consent purpose, so reading needs only consent (a stable id). Empty before consent.
-  Future<List<Map<String, dynamic>>> messages({int? limit}) async {
-    if (_status != ConsentStatus.granted) return const [];
-    final res = await _client.get(
-        Uri.parse('$endpoint${_msgPath()}?k=${Uri.encodeQueryComponent(propertyKey)}'
-            '${limit != null ? '&limit=$limit' : ''}'),
-        headers: _visitorHeaders);
-    if (res.statusCode < 200 || res.statusCode >= 300) throw BivrothaException(res.statusCode);
-    return ((jsonDecode(res.body) as Map<String, dynamic>)['messages'] as List? ?? const [])
-        .cast<Map<String, dynamic>>();
-  }
-
-  /// Marks messages read once shown or dismissed; returns how many changed.
-  Future<int> markRead(List<String> ids) async {
-    if (_status != ConsentStatus.granted || ids.isEmpty) return 0;
-    final res = await _client.post(
-        Uri.parse('$endpoint${_msgPath()}/read?k=${Uri.encodeQueryComponent(propertyKey)}'),
-        headers: {..._visitorHeaders, 'content-type': 'application/json'},
-        body: jsonEncode({'ids': ids.take(100).toList()}));
-    if (res.statusCode < 200 || res.statusCode >= 300) throw BivrothaException(res.statusCode);
-    return ((jsonDecode(res.body) as Map<String, dynamic>)['read'] as num? ?? 0).toInt();
-  }
-
-  String _msgPath() => Routes.messages.replaceFirst('{subject}', Uri.encodeComponent(subjectId));
 
   Future<Map<String, dynamic>?> _prefs(String method, [Object? body, String tail = 'preferences']) async {
     if (_status != ConsentStatus.granted) return null;
