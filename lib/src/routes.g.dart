@@ -7,8 +7,6 @@ class Routes {
   static const batch = '/v1/batch';
   static const identify = '/v1/identify';
   static const consentRevoke = '/v1/consent/revoke';
-  static const flags = '/v1/flags';
-  static const flagsStream = '/v1/flags/stream';
   static const recommend = '/v1/recommend';
   static const lookalike = '/v1/lookalike';
   static const lookalikeScore = '/v1/lookalike/score';
@@ -23,7 +21,6 @@ class Routes {
   static const alias = '/v1/alias';
   static const eventFate = '/v1/events/{id}';
   static const group = '/v1/groups/{group}';
-  static const messages = '/v1/profiles/{subject}/messages';
   static const traits = '/v1/traits';
   static const groupEvent = '/v1/group';
   static const profileLookup = '/v1/profiles/lookup';
@@ -32,7 +29,6 @@ class Routes {
   static const consent = '/v1/consent/{subject}';
   static const audienceMember = '/v1/audiences/{id}/members/{subject}';
   static const audienceMembersCheck = '/v1/audiences/{id}/members:check';
-  static const flagsUsage = '/v1/flags/usage';
   static const visitorTokensRevoke = '/v1/visitor-tokens/revoke';
   static const appChallenge = '/v1/app-tokens/challenge';
   static const appTokens = '/v1/app-tokens';
