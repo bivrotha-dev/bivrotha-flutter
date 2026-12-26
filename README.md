@@ -12,10 +12,6 @@ dependencies:
     git: https://github.com/bivrotha-dev/bivrotha-flutter
 ```
 
-## Known issue in 0.1.0
-
-Events are built without a `purposes` field and the edge rejects them with `400 invalid_envelope` ([K7](https://bivrotha.com/docs/known-issues#k7)). The consent handling below is correct; until a release lists the fix in the changelog, send events through your backend (see the [React Native quickstart](https://bivrotha.com/docs/quickstarts/react-native) for the pattern).
-
 ## Usage
 
 ```dart
